@@ -110,3 +110,23 @@ harness: they are a generator, with their own nested submodule, Ruby gems and Py
 environment. Keeping that whole tree next to the other generator tooling, outside the
 repository, keeps the project tree small. The recorded hash makes it as reproducible as a
 submodule.
+
+---
+
+## D-008: ACT4 Python environment pinned from the upstream lock file
+
+**Decision.** ACT4's Python packages are installed with pip into their own virtual environment
+under `$HOME/tools/act4-venv`. Exact versions come from the `uv.lock` file in the pinned
+riscv-arch-test checkout, converted to a pip constraints file, plus an exact pin for the
+`uv-build` backend the packages build with.
+
+**Alternatives.** Installing `uv` (or `mise`) and running `uv sync`, as upstream recommends;
+adding ACT4's packages to the project's `requirements.txt`; installing without constraints.
+
+**Reason.** The lock file is part of the pinned commit, so the environment is reproducible from
+the commit hash alone, and it changes only when the pin changes. Plain pip avoids adding a new
+tool. A separate environment keeps the generator's dependencies out of the project's CI
+environment, where none of them is needed. Without constraints, pip would resolve the open
+ranges in ACT4's package metadata (for example `pydantic>=2.12.5`) to whatever is newest on the
+day of installation.
+
