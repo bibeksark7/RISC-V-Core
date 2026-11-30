@@ -130,3 +130,18 @@ environment, where none of them is needed. Without constraints, pip would resolv
 ranges in ACT4's package metadata (for example `pydantic>=2.12.5`) to whatever is newest on the
 day of installation.
 
+---
+
+## D-009: Tool version report regenerated and compared at each checkpoint
+
+**Decision.** `scripts/tool_versions.sh` prints the version of every tool and package the
+project depends on, and the committed copy lives in `reports/tool_versions.txt`. The output
+contains no dates and no absolute paths. The checkpoint regenerates it and fails if it differs
+from the committed copy or if any required tool is missing.
+
+**Alternatives.** A report with a timestamp and the machine's paths; checking only that tools
+exist.
+
+**Reason.** A deterministic report can be compared byte for byte, so any tool upgrade shows up
+as a reviewable diff instead of going unnoticed. Without dates or paths, the report only
+changes when a version actually changes.

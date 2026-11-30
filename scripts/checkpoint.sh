@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# Phase checkpoint: run every check for a phase and report each one.
+#
+# Each check prints PASS or FAIL (with the tail of its output on failure).
+# The script exits 0 only if every check passes. Checks run on the committed
+# tree, so the working tree must be clean.
+#
+# Usage: scripts/checkpoint.sh <phase>
+set -uo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
+# shellcheck source=tool_env.sh
+source "$SCRIPT_DIR/tool_env.sh"
+cd "$ROOT" || exit 2
+
+failures=0
+
+# check <name> <command...>
+check() {
+    local name="$1" log
+    shift
+    if log="$("$@" 2>&1)"; then
+        echo "PASS  $name"
+    else
+        echo "FAIL  $name"
+        tail -n 20 <<<"$log" | sed 's/^/        /'
+        failures=$((failures + 1))
+    fi
+}
+
+# ---------------------------------------------------------------- helpers
+
+tree_clean() {
+    local status
+    status="$(git status --porcelain)"
+    [[ -z "$status" ]] || {
+        echo "$status"
+        return 1
+    }
+}
+
+version_report_current() {
+    local now rc=0
+    now="$("$SCRIPT_DIR/tool_versions.sh")" || rc=1
+    if [[ "$rc" -ne 0 ]]; then
+        echo "required tools missing:"
+        grep ': MISSING$' <<<"$now"
+    fi
+    diff -u reports/tool_versions.txt - <<<"$now" || rc=1
+    return "$rc"
+}
+
+submodules_at_pins() {
+    local status
+    status="$(git submodule status)"
+    echo "$status"
+    ! grep -q '^[-+U]' <<<"$status"
+}
+
+act4_runs() {
+    "$ACT4_VENV/bin/act" --help >/dev/null &&
+        "$ACT4_VENV/bin/python" -m pip check --disable-pip-version-check
+}
+
+shell_syntax() {
+    local f rc=0
+    for f in scripts/*.sh; do
+        bash -n "$f" || rc=1
+    done
+    return "$rc"
+}
+
+ruff_clean() {
+    "$PROJECT_VENV/bin/ruff" format --check . && "$PROJECT_VENV/bin/ruff" check .
+}
+
+# hello_on_spike <exit code>: build the hello-world with that exit code, run it
+# on Spike, and require the console line and Spike's exit status to match.
+hello_on_spike() {
+    local code="$1" build out rc
+    build="$ROOT/build/checkpoint/hello-exit$code"
+    rm -rf "$build"
+    make -s -C sw/hello BUILD="$build" EXIT_CODE="$code" all || return 1
+    out="$(spike --isa=rv32im_zicsr_zifencei "$build/hello.elf" 2>&1)"
+    rc=$?
+    echo "$out"
+    echo "spike exit status: $rc"
+    grep -qx 'hello from rv32im' <<<"$out" && [[ "$rc" -eq "$code" ]]
+}
+
+# ci_green <workflow file>: the workflow has a successful run for HEAD.
+ci_green() {
+    local workflow="$1" sha conclusions
+    sha="$(git rev-parse HEAD)"
+    conclusions="$(gh run list --workflow "$workflow" --commit "$sha" \
+        --json conclusion --jq '.[].conclusion')" || return 1
+    echo "runs of $workflow for $sha: ${conclusions:-none}"
+    grep -qx success <<<"$conclusions"
+}
+
+# ----------------------------------------------------------------- phases
+
+phase0() {
+    check "working tree is clean" tree_clean
+    check "required tools present, version report current" version_report_current
+    check "submodules checked out at committed pins" submodules_at_pins
+    check "riscv-arch-test checked out at pinned commit" "$SCRIPT_DIR/fetch_arch_test.sh"
+    check "ACT4 framework installed" act4_runs
+    check "shell scripts parse" shell_syntax
+    check "Python format and lint" ruff_clean
+    check "hello-world runs on Spike and passes" hello_on_spike 0
+    check "Spike reports a failing program as a failure" hello_on_spike 3
+    check "CI fast workflow green for HEAD" ci_green ci.yml
+    check "CI full workflow green for HEAD" ci_green full.yml
+}
+
+# ------------------------------------------------------------------- main
+
+if [[ $# -ne 1 ]]; then
+    echo "usage: $0 <phase>" >&2
+    exit 2
+fi
+phase="$1"
+
+case "$phase" in
+0) phase0 ;;
+*)
+    echo "checkpoint: phase $phase has no checks defined yet" >&2
+    exit 2
+    ;;
+esac
+
+echo
+if [[ "$failures" -eq 0 ]]; then
+    echo "CHECKPOINT $phase: PASS"
+else
+    echo "CHECKPOINT $phase: FAIL ($failures checks failed)"
+    exit 1
+fi
