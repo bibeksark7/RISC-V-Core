@@ -1,0 +1,12 @@
+# Python packages used by CI, Python 3.14.
+# Every package is pinned to an exact version, including indirect
+# dependencies, so CI and local runs use the same set.
+# Update by changing a pin here and rerunning the full regression.
+cocotb==2.1.0
+find_libpython==0.5.1
+iniconfig==2.3.1
+packaging==26.4
+pluggy==1.7.0
+Pygments==2.21.0
+pytest==9.2.0
+ruff==0.17.6

@@ -1,0 +1,4 @@
+# Local development environment, Python 3.14.
+# Everything CI uses, plus packages only needed on a developer machine
+# (none yet). Exact versions only.
+-r requirements.txt
