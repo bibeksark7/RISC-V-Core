@@ -1,0 +1,27 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Simulation and build outputs
+build/
+obj_dir/
+sim_build/
+results.xml
+*.vcd
+*.fst
+*.o
+*.elf
+*.bin
+*.hex
+*.dump
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
