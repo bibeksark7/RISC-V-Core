@@ -1,0 +1,6 @@
+[submodule "third_party/riscv-tests"]
+	path = third_party/riscv-tests
+	url = https://github.com/riscv-software-src/riscv-tests.git
+[submodule "third_party/riscv-formal"]
+	path = third_party/riscv-formal
+	url = https://github.com/YosysHQ/riscv-formal.git
