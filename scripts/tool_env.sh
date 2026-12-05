@@ -19,4 +19,7 @@ export PATH
 # Project Python environment (requirements-dev.txt) and the separate ACT4
 # environment created by setup_act4_env.sh.
 PROJECT_VENV="${PROJECT_VENV:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)/.venv}"
+# Used by the scripts that source this file, which shellcheck cannot see when
+# it checks this file on its own.
+# shellcheck disable=SC2034
 ACT4_VENV="$TOOLS_DIR/act4-venv"

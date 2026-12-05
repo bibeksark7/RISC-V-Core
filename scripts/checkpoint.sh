@@ -10,7 +10,7 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
-# shellcheck source=tool_env.sh
+# shellcheck source-path=SCRIPTDIR source=tool_env.sh
 source "$SCRIPT_DIR/tool_env.sh"
 cd "$ROOT" || exit 2
 
@@ -71,6 +71,11 @@ shell_syntax() {
     return "$rc"
 }
 
+# -x follows the source lines, so variables set in tool_env.sh count as used.
+shell_lint() {
+    shellcheck -x scripts/*.sh
+}
+
 ruff_clean() {
     "$PROJECT_VENV/bin/ruff" format --check . && "$PROJECT_VENV/bin/ruff" check .
 }
@@ -108,6 +113,7 @@ phase0() {
     check "riscv-arch-test checked out at pinned commit" "$SCRIPT_DIR/fetch_arch_test.sh"
     check "ACT4 framework installed" act4_runs
     check "shell scripts parse" shell_syntax
+    check "shell scripts pass shellcheck" shell_lint
     check "Python format and lint" ruff_clean
     check "hello-world runs on Spike and passes" hello_on_spike 0
     check "Spike reports a failing program as a failure" hello_on_spike 3
