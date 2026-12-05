@@ -89,6 +89,9 @@ echo "## Compliance (ACT4)"
 entry "riscv-arch-test pinned commit" \
     sed -n 's/^ARCH_TEST_COMMIT="\([0-9a-f]*\)"$/\1/p' "$SCRIPT_DIR/fetch_arch_test.sh"
 entry "riscv-arch-test checked-out commit" git -C "$TOOLS_DIR/src/riscv-arch-test" rev-parse HEAD
+# The ACT4 framework needs Ruby and Bundler for its test generation flow
+# (decision D-001). Bundler is installed per user, matching the version in
+# ACT4's Gemfile.lock.
 entry "ruby" ruby --version
 entry "bundler" bundle --version
 entry "act4 python" "$ACT4_VENV/bin/python" --version
