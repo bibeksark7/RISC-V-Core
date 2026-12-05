@@ -51,6 +51,31 @@ version_report_current() {
     return "$rc"
 }
 
+# missing_tools_reported: with an empty tools folder and a minimal PATH, every
+# tool installed under the tools folder is reported as MISSING (not as an
+# error message) and the version report exits 1.
+missing_tools_reported() {
+    local empty out rc label bad=0
+    empty="$(mktemp -d)"
+    out="$(TOOLS_DIR="$empty" PATH=/usr/bin:/bin "$SCRIPT_DIR/tool_versions.sh")"
+    rc=$?
+    rmdir "$empty"
+    if [[ "$rc" -ne 1 ]]; then
+        echo "exit status $rc, expected 1"
+        bad=1
+    fi
+    for label in "spike" "spike source commit" "sail_riscv_sim" \
+        "sail_riscv_sim sha256" "oss-cad-suite release" \
+        "riscv-arch-test checked-out commit" "act4 python" "act4 packages"; do
+        if ! grep -qxF "$label: MISSING" <<<"$out"; then
+            echo "not reported as MISSING: $label"
+            grep -F "$label:" <<<"$out"
+            bad=1
+        fi
+    done
+    return "$bad"
+}
+
 submodules_at_pins() {
     local status
     status="$(git submodule status)"
@@ -109,6 +134,7 @@ ci_green() {
 phase0() {
     check "working tree is clean" tree_clean
     check "required tools present, version report current" version_report_current
+    check "version report marks missing tools as MISSING" missing_tools_reported
     check "submodules checked out at committed pins" submodules_at_pins
     check "riscv-arch-test checked out at pinned commit" "$SCRIPT_DIR/fetch_arch_test.sh"
     check "ACT4 framework installed" act4_runs
