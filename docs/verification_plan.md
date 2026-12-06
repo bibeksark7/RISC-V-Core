@@ -48,9 +48,9 @@ Status values: **planned**, **in progress**, **done**, **gap** (documented, with
 | INF-1 | ELF loader | load riscv-tests and project ELFs into the memory model | segments, entry point and `tohost`/`fromhost` found; missing symbols rejected | 1 | planned |
 | INF-2 | Memory model | unit tests of the valid/ready protocol (spec 3.3) with random ready and response delays | in-order responses, one per request, no loss | 1 | planned |
 | INF-3 | HTIF exit and `write` | hello-world (pass and exit code 3), unsupported command | exit codes reported; unsupported command is fatal | 0 (Spike), 1 (harness) | in progress |
-| INF-4 | RVFI trace | decode and print packets from a stub core | fields match the stub's known sequence | 1 | planned |
+| INF-4 | RVFI trace | decode and print packets from a stub core, with `NRET` = 1 and 2 | fields match the stub's known sequence; 2-channel packets are processed channel 0 first | 1 | planned |
 | INF-5 | Lockstep checker | stub core replaying a Spike trace, then with injected errors in each compared field (PC, insn, rd, rd value, mem addr/data/mask, trap, CSR) | every injected error stops the run at the right packet with both traces printed | 1 | planned |
-| INF-6 | Sync rules S1-S8 | one directed case per rule, plus a case where a sync is *not* allowed (e.g. a `minstret` difference) | each override logged with its rule; the non-allowed difference is a mismatch | 1 (S1-S6), 10 (S7, S8) | planned |
+| INF-6 | Sync rules S1-S8 | one directed case per rule, plus a case where a sync is *not* allowed (e.g. a `minstret` difference) | each override logged with its rule; the non-allowed difference is a mismatch | 1 (S1-S6), 10 (S5 for M4, S7, S8) | planned |
 | INF-7 | Spike configuration | start state, memory map, no CLINT (spec 11.1) | first packet matches; `mip` reads 0 on Spike, or rule S5 is recorded | 1 | planned |
 | INF-8 | Timeout | program that never exits | run fails at the cycle limit | 1 | planned |
 
@@ -78,7 +78,7 @@ Status values: **planned**, **in progress**, **done**, **gap** (documented, with
 
 | ID | Feature | Method | Pass criterion / coverage | Phase | Status |
 |---|---|---|---|---|---|
-| CSR-1 | CSR map sweep | read all 4096 addresses; write all-ones and zero to each existing CSR and read back | trap/no-trap and every read value match Spike (with only rules S1-S3, S6 used) | 2 | planned |
+| CSR-1 | CSR map sweep | read all 4096 addresses; write all-ones and zero to each existing CSR and read back | trap/no-trap and every read value match Spike (with only rules S1-S3 and S6 used, plus S5 if Spike keeps its CLINT) | 2 | planned |
 | CSR-2 | Reset values | read every CSR before any trap | match spec 4 | 2 | planned |
 | CNT-1 | `minstret` | compared on every read; trapping instructions not counted; write then read | matches Spike with no sync | 2 | planned |
 | CNT-2 | `mcycle` | monotonic between reads; write then read | values increase; written value seen next | 2 | planned |
@@ -92,7 +92,18 @@ Status values: **planned**, **in progress**, **done**, **gap** (documented, with
 | MEM-2 | Back-pressure | random ready and response delays in every co-simulation run | all tests still pass; delay bins covered | 2 | planned |
 | MEM-3 | PMA | accesses at region boundaries and outside every region | access fault raised before the access; no bus request issued | 2 | planned |
 
-### 3.6 In-order pipeline (spec 7)
+### 3.6 Assertions
+
+SVA bound to the core and its blocks, checked in every simulation. Block-level assertions (queue
+pointers, handshakes) are added with each block and listed in its unit-test row.
+
+| ID | Property | Spec | Pass criterion | Phase | Status |
+|---|---|---|---|---|---|
+| SVA-1 | Interrupt inputs stay 0 before M4 | 3.2 | no failure in any run; fires on a test that drives a line | 2 | planned |
+| SVA-2 | RVFI channel rules: valid channels contiguous from channel 0, `rvfi_order` increases by one across channels and cycles, a trap packet is the youngest valid channel, a serializing instruction retires alone | 10.2 | no failure in any run; each part fires on a stub that breaks it | 1 (stub), 2, 6 | planned |
+| SVA-3 | Disabled RVFI port is constant zero | 10.2 | holds in an `RVFI_EN` = 0 build | 2 | planned |
+
+### 3.7 In-order pipeline (spec 7)
 
 | ID | Feature | Method | Pass criterion / coverage | Phase | Status |
 |---|---|---|---|---|---|
@@ -101,8 +112,13 @@ Status values: **planned**, **in progress**, **done**, **gap** (documented, with
 | PIPE-3 | Branch and jump flush | random branch-heavy programs | taken/not-taken per branch type covered | 2, 3 | planned |
 | PIPE-4 | Mul/div stall with hazards | random programs mixing M and dependent ALU ops | covered and correct | 2, 3 | planned |
 | PIPE-5 | CSR restart | CSR instructions followed by dependent instructions | correct values; restart counted | 2 | planned |
+| PIPE-6 | Decoder | cocotb test against a Python decode table: every opcode, `funct3` and `funct7` combination, plus random 32-bit words | legal/illegal and decoded fields match the table | 2 | planned |
+| PIPE-7 | ALU and branch compare | cocotb test with a Python model, random and corner operands (0, -1, min, max, shift amounts 0 and 31) | model match | 2 | planned |
+| PIPE-8 | Multiply/divide unit | cocotb test with a Python model, random and corner operands (divide by zero, `-2^31 / -1`), random issue timing; once more with `RISCV_FORMAL_ALTOPS` | model match in both modes; result handshake never lost | 2 | planned |
+| PIPE-9 | CSR file | cocotb test: reset values, write masks, read-only and illegal addresses against the table in spec 4 | table match | 2 | planned |
+| PIPE-10 | Register file | cocotb test: random reads and writes, write-before-read in the same cycle, `x0` | model match; `x0` always reads 0 | 2 | planned |
 
-### 3.7 Out-of-order core (spec 8)
+### 3.8 Out-of-order core (spec 8)
 
 | ID | Feature | Method | Pass criterion / coverage | Phase | Status |
 |---|---|---|---|---|---|
@@ -118,25 +134,25 @@ Status values: **planned**, **in progress**, **done**, **gap** (documented, with
 | OOO-10 | Disambiguation | loads behind stores with unknown addresses | loads wait; correct results | 7 | planned |
 | OOO-11 | I/O accesses at head | synced-region loads behind speculative work | executed only at the head (assertion) | 7 | planned |
 
-### 3.8 Formal (spec 12)
+### 3.9 Formal (spec 12)
 
 | ID | Feature | Method | Pass criterion | Phase | Status |
 |---|---|---|---|---|---|
-| FORM-1 | riscv-formal, in-order | checks in spec 12.1 | all pass at the recorded depths | 3 | planned |
-| FORM-2 | riscv-formal, out-of-order | reduced configuration, NRET 1 then 2 | all pass at the recorded depths | 5, 6, 7 | planned |
+| FORM-1 | riscv-formal, in-order | checks and CSR checks in spec 12.1 | all pass at the recorded depths | 3 | planned |
+| FORM-2 | riscv-formal, out-of-order | reduced configuration (spec 12.2), NRET 1 then 2; cover properties for ROB full, ROB wrap-around, each issue queue full, load and store queue full, free list empty, all checkpoints in use | all checks pass at the recorded depths; every cover property is reached within that depth | 5, 6, 7 | planned |
 | FORM-3 | Block invariants | SBY properties in spec 12.3, default and reduced sizes | proved (k-induction) or bounded with depth recorded | 5, 7 | planned |
 | FORM-4 | Proofs can fail | each formal check run once against a mutant that breaks it | the check fails | 3, 5 | planned |
 
-### 3.9 Random programs and compliance
+### 3.10 Random programs and compliance
 
 | ID | Feature | Method | Pass criterion | Phase | Status |
 |---|---|---|---|---|---|
-| RAND-1 | In-house generator | profiles: hazard-heavy, branch-heavy, memory-aliasing, trap-heavy, CSR | at least 10 million instructions per core version match Spike across logged seeds | 3 (in-order), 5-7 | planned |
+| RAND-1 | In-house generator | profiles: hazard-heavy, branch-heavy, memory-aliasing, trap-heavy, CSR; nightly seed sweeps of millions of instructions | at least 10 million instructions per core version match Spike across logged seeds | 3 (in-order), 5-7 | planned |
 | RAND-2 | riscv-dv pygen | default instruction streams (needs PyVSC approval) | same as RAND-1 | 3 | planned |
 | RAND-3 | Replay | rerun a failing seed | identical failure | 3 | planned |
 | COMP-1 | ACT4 compliance | I, M, Zicsr, Zifencei, machine-mode tests | all pass | 3 | planned |
 
-### 3.10 Mutation testing
+### 3.11 Mutation testing
 
 | ID | Mutant | Must be killed by | Phase | Status |
 |---|---|---|---|---|
@@ -166,9 +182,9 @@ of the bins below unless a bin is shown to be unreachable, which is recorded wit
 | Operands | `rd` = `x0`; `rs1` = `rs2`; `rd` = `rs1`; sign and zero corner values (0, -1, min, max) for ALU and M ops |
 | Hazards (in-order) | each forwarding path and operand; load-use; mul/div busy with a dependent |
 | Control flow | taken and not-taken for each branch type; JAL, JALR; misaligned target |
-| Traps | each cause; trap with an older instruction in each later stage; trap during a memory stall |
+| Traps | each cause; trap with an older instruction in each later stage; trap during a memory stall; out-of-order: exception at the ROB head with each queue full and during mispredict recovery |
 | Memory | each size and alignment; back-pressure on each port; PMA boundary |
-| Out-of-order | each queue full; ROB full; free list empty; checkpoints exhausted; mispredict with each of these; back-to-back ALU wakeup; intra-group dependence (2-wide) |
+| Out-of-order | each queue full; ROB full; free list empty; checkpoints exhausted; mispredict, exception flush and serializing flush with each of these; wakeup from each producer (ALU 0, ALU 1, branch, mul/div, load) to each issue queue; back-to-back ALU wakeup; intra-group dependence (2-wide) |
 | LSU | forwarding full, partial, none, per size; load waiting on an unknown store address; store queue full at commit |
 | Caches (M3) | hit, miss, evict clean, evict dirty, for loads, stores and fetches |
 
