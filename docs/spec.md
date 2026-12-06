@@ -1,0 +1,680 @@
+# Microarchitecture specification
+
+This is the authoritative hardware specification for the project. Any change to it, or to a
+module interface it defines, needs the owner's approval and is recorded in
+[decisions.md](decisions.md). Sections marked **(preliminary)** describe later milestones; they
+fix the constraints that earlier work must respect, and are completed in the phase that builds
+them.
+
+Contents
+1. Scope and ISA
+2. Platform: memory map, reset, physical memory attributes
+3. Core interface
+4. Control and status registers
+5. Performance counters
+6. Host-target interface (HTIF)
+7. Milestone 1: in-order pipeline
+8. Milestone 2: out-of-order core
+9. Milestones 3 and 4 (preliminary)
+10. RVFI retirement port
+11. Co-simulation contract
+12. Formal verification configuration
+13. Open items
+
+---
+
+## 1. Scope and ISA
+
+| Milestone | Core | ISA | Privilege |
+|---|---|---|---|
+| M1 | 5-stage in-order | RV32I, M, Zicsr, Zifencei | M only |
+| M2 | out-of-order, 2-wide | same as M1 | M only |
+| M3 | M2 plus branch prediction, L1 caches, AXI4 | same as M1 | M only |
+| M4 | M3 plus privileged system | adds A | M, S, U; Sv32 |
+
+Not implemented in M1 to M3 (all raise illegal instruction): C, F, D, A, Zicntr (`cycle`,
+`time`, `instret`), Zihpm user counters, PMP, S and U modes. `XLEN` = 32, `IALIGN` = 32, little
+endian.
+
+**Misaligned accesses** are not supported in hardware. A load or store whose address is not
+naturally aligned raises a load or store/AMO address-misaligned exception. A taken branch or jump
+to an address that is not 4-byte aligned raises an instruction-address-misaligned exception on
+the branch or jump itself.
+
+### 1.1 Synchronous exceptions (M1 to M3)
+
+| Cause | Exception | Raised by | `mtval` |
+|---|---|---|---|
+| 0 | Instruction address misaligned | taken branch, JAL, JALR | target address |
+| 1 | Instruction access fault | fetch outside an executable region | address of the faulting instruction |
+| 2 | Illegal instruction | undefined encoding, access to an unimplemented CSR, write to a read-only CSR | instruction bits |
+| 3 | Breakpoint | EBREAK | PC of the EBREAK |
+| 4 | Load address misaligned | load | effective address |
+| 5 | Load access fault | load outside a readable region | effective address |
+| 6 | Store/AMO address misaligned | store | effective address |
+| 7 | Store/AMO access fault | store outside a writable region | effective address |
+| 11 | Environment call from M-mode | ECALL | 0 |
+
+Priority follows the privileged specification: instruction access fault first; illegal
+instruction, instruction address misaligned, ECALL and EBREAK are mutually exclusive for one
+instruction; a misaligned load or store takes priority over an access fault on the same access.
+The `mtval` values are chosen to match the pinned Spike. The illegal-instruction value (the
+instruction bits) was observed in the CSR probe (section 4); the others are checked against
+Spike by directed tests in Phase 2 (verification plan TRAP-1), and any difference is resolved
+there with the owner's approval.
+
+An instruction that raises an exception does not retire: it does not write its destination,
+does not access memory, and does not increment `minstret`. It is still reported on RVFI as a
+trap packet (section 10).
+
+**Trap entry:** `mepc` = PC of the trapping instruction, `mcause` = cause, `mtval` as above,
+`mstatus.MPIE` = `mstatus.MIE`, `mstatus.MIE` = 0, PC = `mtvec` base. **MRET:** PC = `mepc`,
+`mstatus.MIE` = `mstatus.MPIE`, `mstatus.MPIE` = 1. `mstatus.MPP` is hardwired to M.
+
+**FENCE** and **FENCE.I:** see sections 7.6 and 8.7. **WFI** retires as a no-op in M1 to M3.
+
+---
+
+## 2. Platform: memory map, reset, physical memory attributes
+
+The address map follows the layout of Spike's default platform, so the same addresses can be
+used in simulation, by OpenSBI in M4, and on the FPGA boards.
+
+| Region | Base | Size (default) | Attributes | Present |
+|---|---|---|---|---|
+| RAM | `0x8000_0000` | `RAM_BYTES` = 16 MiB (simulation) | read, write, execute, cacheable (M3) | M1 on |
+| CLINT | `0x0200_0000` | 64 KiB | read, write, I/O | M4 |
+| PLIC | `0x0C00_0000` | 64 MiB | read, write, I/O | M4 |
+| UART (16550) | `0x1000_0000` | 4 KiB | read, write, I/O | FPGA builds; M4 in simulation |
+
+**Reset:** synchronous, active high (`rst`). After reset the PC is `RESET_PC` = `0x8000_0000`,
+all integer registers are 0, and CSRs hold the reset values in section 4.
+
+**Physical memory attributes (PMA).** The core checks every fetch and data address against a
+static region table (parameters) *before* issuing the access. An access outside every region,
+or with the wrong permission, raises the matching access-fault exception at that point. This
+keeps access faults precise without waiting for a memory response. A bus error response
+(`i_*_rsp_err`) is therefore never expected for an access that passed the PMA check. In
+simulation it is a fatal harness error. In hardware builds, from M3 on, it is handled as
+described in section 9.2.
+
+FPGA boards may place RAM differently. Board top-levels translate addresses outside the core,
+so the core always sees this map.
+
+---
+
+## 3. Core interface
+
+One clock domain (`clk`), synchronous active-high reset (`rst`). All core ports use the
+project's naming rules (`i_`/`o_` prefixes).
+
+### 3.1 Parameters (top level)
+
+| Parameter | Default (M1 / M2) | Meaning |
+|---|---|---|
+| `RESET_PC` | `32'h8000_0000` | PC after reset |
+| `FETCH_WIDTH` | 1 / 2 | instructions per fetch block (block is `FETCH_WIDTH*4` bytes, aligned) |
+| `NRET` | 1 / 2 | RVFI retire channels (equals commit width) |
+| `RVFI_EN` | 1 | 1: drive the RVFI port; 0: tie it to zero and remove its logic (FPGA builds) |
+| `NUM_HPM` | 6 / see 5.2 | implemented custom counters, `mhpmcounter3` up |
+| `PMA_*` | section 2 | region bases, sizes and permissions |
+| `IMEM_MAX_OUTSTANDING`, `DMEM_MAX_OUTSTANDING` | 2 | requests in flight per port |
+
+Out-of-order sizes are listed in section 8.1.
+
+### 3.2 Ports
+
+| Port | Dir | Width | Description |
+|---|---|---|---|
+| `clk` | in | 1 | clock |
+| `rst` | in | 1 | synchronous reset, active high |
+| `o_imem_req_valid` | out | 1 | fetch request |
+| `i_imem_req_ready` | in | 1 | memory accepts the request this cycle |
+| `o_imem_req_addr` | out | 32 | fetch block address, aligned to `FETCH_WIDTH*4` |
+| `i_imem_rsp_valid` | in | 1 | fetch response |
+| `i_imem_rsp_data` | in | `32*FETCH_WIDTH` | fetch block, lowest address in the low bits |
+| `i_imem_rsp_err` | in | 1 | bus error (section 2) |
+| `o_dmem_req_valid` | out | 1 | data request |
+| `i_dmem_req_ready` | in | 1 | memory accepts the request this cycle |
+| `o_dmem_req_addr` | out | 32 | byte address |
+| `o_dmem_req_we` | out | 1 | 1 = write |
+| `o_dmem_req_size` | out | 2 | 0 = byte, 1 = half, 2 = word |
+| `o_dmem_req_wdata` | out | 32 | write data, placed on its byte lanes |
+| `o_dmem_req_wstrb` | out | 4 | byte enables for writes |
+| `i_dmem_rsp_valid` | in | 1 | data response (reads and writes) |
+| `i_dmem_rsp_rdata` | in | 32 | the aligned word containing the addressed bytes |
+| `i_dmem_rsp_err` | in | 1 | bus error (section 2) |
+| `i_irq_m_soft`, `i_irq_m_timer`, `i_irq_m_ext`, `i_irq_s_ext` | in | 1 each | interrupt lines; unused and tied to 0 until M4 (an assertion checks this) |
+| `o_rvfi_*` | out | section 10 | retirement trace |
+
+### 3.3 Memory interface protocol
+
+Both ports use the same rules:
+- A request transfers on a cycle with `valid && ready`. While `valid` is high and `ready` is low,
+  the core holds the request stable.
+- Every request, read or write, gets exactly one response, and responses return in request
+  order. A write response carries no data and confirms the write is visible to later requests on
+  either port.
+- The core always accepts a response in the cycle it is valid (there is no response `ready`). It
+  never has more than `*_MAX_OUTSTANDING` requests in flight, so it always has room for the
+  responses.
+- After a flush the core still receives the responses for requests already issued and discards
+  them.
+- The instruction and data ports may be connected to the same memory. Ordering between a store
+  on the data port and a later fetch is only guaranteed after FENCE.I (sections 7.6 and 8.7).
+- From M3 on, L1 caches sit between these ports and AXI4. The core-side protocol does not
+  change.
+
+---
+
+## 4. Control and status registers
+
+The CSR set and every write mask below were measured on the pinned Spike, run with
+`--isa=rv32im_zicsr_zifencei --priv=m --pmpregions=0 --triggers=0 --wfi-as-nop`, by reading all
+4096 CSR addresses and writing all-ones and zero to each one that exists
+(`scripts/spike_csr_probe.py`, output in `reports/spike_csr_map.txt`). The core implements the
+same set with the same behavior, so lockstep co-simulation needs as few sync rules as possible
+(section 11). A directed sweep test repeats this measurement against the core (verification plan
+CSR-1).
+
+| Address | Name | Reset | Writable bits | Notes | Co-sim |
+|---|---|---|---|---|---|
+| `0x300` | `mstatus` | `0x0000_1800` | `0x0000_0088` | MIE, MPIE; MPP hardwired to 3 | compare |
+| `0x310` | `mstatush` | 0 | none | read-only zero | compare |
+| `0x301` | `misa` | `0x4000_1100` | none | read-only (MXL=1, I, M) | rule S6 |
+| `0x304` | `mie` | 0 | `0x0000_0888` | MEIE, MTIE, MSIE | compare |
+| `0x305` | `mtvec` | 0 | `0xFFFF_FFFD` | bit 1 hardwired 0; MODE bit 0 (vectored mode only changes interrupt entry, M4) | compare |
+| `0x320` | `mcountinhibit` | 0 | none | read-only zero: counters cannot be stopped | compare |
+| `0x323`-`0x33F` | `mhpmevent3`-`31` | section 5 | none | implemented counters read their fixed event ID; others read zero | rule S2 |
+| `0x340` | `mscratch` | 0 | all | | compare |
+| `0x341` | `mepc` | 0 | `0xFFFF_FFFC` | | compare |
+| `0x342` | `mcause` | 0 | all | all 32 bits stored | compare |
+| `0x343` | `mtval` | 0 | all | | compare |
+| `0x344` | `mip` | 0 | none | read-only zero in M1 to M3 (no interrupt sources) | rule S5 |
+| `0x7A0`-`0x7A3` | `tselect`, `tdata1`-`3` | 0 | none | no triggers: read-only zero, writes ignored | compare |
+| `0x7A4` | `tinfo` | 0 | none | read-only zero | compare |
+| `0x7A8` | `mcontext` | 0 | `0x0000_003F` | storage only, no function | compare |
+| `0xB00`, `0xB80` | `mcycle`, `mcycleh` | 0 | all | cycle counter | rule S1 |
+| `0xB02`, `0xB82` | `minstret`, `minstreth` | 0 | all | retired-instruction counter | compare (section 5.1) |
+| `0xB03`-`0xB1F`, `0xB83`-`0xB9F` | `mhpmcounter3`-`31`(`h`) | 0 | all (implemented) | section 5 | rule S2 |
+| `0xF11` | `mvendorid` | 0 | read-only | | compare |
+| `0xF12` | `marchid` | 0 | read-only | no assigned architecture ID | rule S3 |
+| `0xF13` | `mimpid` | 0 | read-only | | compare |
+| `0xF14` | `mhartid` | 0 | read-only | | compare |
+| `0xF15` | `mconfigptr` | 0 | read-only | | compare |
+
+Every other CSR address raises illegal instruction. A write (CSRRW, or CSRRS/CSRRC with a
+nonzero `rs1` or immediate) to a read-only address (top two address bits `11`) raises illegal
+instruction. Writes to the read-only-zero CSRs in the `0x3xx`, `0x7xx` and `0xBxx` ranges are
+ignored, as on Spike.
+
+A CSR write takes effect after the writing instruction. A counter written by an instruction is
+not also incremented for that instruction; the next instruction reads the written value.
+
+---
+
+## 5. Performance counters
+
+### 5.1 Standard counters
+
+`mcycle` counts every clock cycle after reset. `minstret` counts retired instructions: an
+instruction that raises an exception does not retire and is not counted. Both are 64 bits, read
+as low and high halves (`mcycleh`, `minstreth`). Software reads a 64-bit value with the usual
+high-low-high loop. Benchmarks read these registers directly in M-mode (there is no Zicntr in
+M1 to M3).
+
+`minstret` is architecturally deterministic, so co-simulation compares it with Spike instead of
+copying it (section 11.4). `mcycle` depends on timing and is synced.
+
+### 5.2 Custom counters
+
+`mhpmcounter3` up to `mhpmcounter(2+NUM_HPM)` count fixed events. The matching `mhpmeventN`
+reads that event's ID (read-only), so a counter's event can always be identified. Counters
+above that range, and their event registers, read zero. Counter values depend on timing, so
+reads of these registers are synced in co-simulation (rule S2).
+
+M1 events:
+
+| Counter | Event ID | Counts cycles or events of |
+|---|---|---|
+| `mhpmcounter3` | 1 | load-use stall cycles |
+| `mhpmcounter4` | 2 | multiply/divide busy stall cycles |
+| `mhpmcounter5` | 3 | fetch stall cycles (no instruction available to decode) |
+| `mhpmcounter6` | 4 | data memory stall cycles |
+| `mhpmcounter7` | 5 | pipeline flushes from taken branches and jumps |
+| `mhpmcounter8` | 6 | pipeline flushes from traps, MRET, FENCE.I and CSR instructions |
+
+The out-of-order core keeps these IDs where they still apply and adds its own (ROB full, each
+issue queue full, free list empty, load or store queue full, branch mispredicts). The M2 event
+table is fixed in Phase 5 and added here with the owner's approval.
+
+---
+
+## 6. Host-target interface (HTIF)
+
+Test programs talk to the simulation harness through two 64-bit words in RAM, located by the
+ELF symbols `tohost` and `fromhost`. This is the interface used by riscv-tests, the compliance
+suite and the project's own firmware (`sw/common/htif.c`). Spike's own HTIF host is not used in
+co-simulation: the harness is the only host.
+
+**Requirements on the program.** Both symbols must exist, be 8-byte aligned, and lie in RAM. A
+program without them fails to load.
+
+**Commands.** The harness watches writes to the low word of `tohost` on the data-memory
+interface (so HTIF also works with co-simulation off). A write of a nonzero value is a command:
+
+| Low word | High word | Meaning | Harness action |
+|---|---|---|---|
+| bit 0 = 1 | 0 | exit with code `value >> 1` | stop; exit code 0 means pass |
+| bit 0 = 0, nonzero | 0 | address of a syscall block of eight 64-bit words: number, a0, a1, a2, ... | run the syscall, then reply |
+| anything | nonzero | device command encoding | not supported: fatal harness error |
+
+Supported syscall: `write` (64) to file descriptor 1, printed to the harness console. Any other
+syscall number is a fatal harness error. After running a syscall the harness clears `tohost` and
+writes 1 to `fromhost`. The program waits for `fromhost` to become nonzero, then clears it. The
+harness reads the syscall block and its buffer from the memory model directly.
+
+A run also ends with a failure when it exceeds a cycle limit (harness option), or when a
+co-simulation mismatch occurs.
+
+**Co-simulation.** The 16 bytes of `tohost` and `fromhost` form a synced region (rule S4). The
+number of polling iterations depends on timing, so Spike's loads from this region return the
+core's values and Spike's stores to it are compared with the core's.
+
+**Caches (M3).** With a write-back L1D, `tohost` writes and the syscall block may sit in the
+cache. Section 9.2 lists this as an M3 requirement.
+
+---
+
+## 7. Milestone 1: in-order pipeline
+
+### 7.1 Overview
+
+```mermaid
+flowchart LR
+    IF["IF<br/>PC, PMA check,<br/>imem request"] --> ID["ID<br/>decode, register read,<br/>illegal check, hazards"]
+    ID --> EX["EX<br/>ALU, branch resolve,<br/>address, misalign + PMA,<br/>mul/div"]
+    EX --> MEM["MEM<br/>commit point:<br/>traps, CSR access,<br/>dmem request"]
+    MEM --> WB["WB<br/>load data,<br/>register write,<br/>RVFI"]
+    EX -. "redirect (taken branch, jump)" .-> IF
+    MEM -. "redirect (trap, MRET, FENCE.I, CSR instruction)" .-> IF
+    MEM -. forward .-> EX
+    WB -. forward .-> EX
+```
+
+| Stage | Work |
+|---|---|
+| IF | Holds the PC, checks it against the PMA, issues the `imem` request. Next PC is PC+4 (static not-taken prediction). |
+| ID | Receives the fetch response, decodes, reads the register file (write-before-read in the same cycle), detects illegal instructions and hazards. |
+| EX | ALU, branch and jump resolution, load/store address generation, alignment and PMA checks, iterative multiply/divide. |
+| MEM | **Commit point.** An instruction that enters MEM always completes. Traps and MRET are taken here, CSRs are read and written here, and loads and stores issue their `dmem` request here. |
+| WB | Receives the load response, writes the register file, and emits the RVFI packet. |
+
+### 7.2 Hazards and forwarding
+
+- **Forwarding** into EX operands from the EX/MEM register (ALU results) and from WB (ALU
+  results and load data). The newest value wins. `x0` is never forwarded. CSR-read results need
+  no forwarding, because every CSR instruction restarts the younger instructions (section 7.5).
+- **Load-use:** an instruction in ID that reads the destination of a load in EX stalls one cycle.
+  It then receives the load data from WB.
+- **Multiply/divide** is iterative in EX (multiply in at most 4 cycles, divide in at most 33,
+  exact counts set in Phase 2). Younger instructions stall behind it. Under
+  `RISCV_FORMAL_ALTOPS` the unit computes riscv-formal's alternative operations in one cycle
+  (section 12).
+- **Memory waits:** if `imem` or `dmem` is not ready, or a response is late, the stages behind it
+  stall. Nothing is dropped.
+
+### 7.3 Control flow
+
+Branches and jumps resolve in EX. A taken branch or jump flushes IF and ID (two bubbles) and
+redirects fetch. A target that is not 4-byte aligned raises cause 0 on the branch or jump itself.
+JALR clears bit 0 of its target, as the ISA requires.
+
+### 7.4 Traps and precise state
+
+All exceptions are known by the end of EX: fetch faults (IF), illegal instructions, ECALL and
+EBREAK (ID), misalignment and access faults (EX, from the PMA). An instruction that reaches MEM
+with an exception takes the trap there: it does nothing else, younger instructions in IF, ID and
+EX are flushed, and fetch restarts at `mtvec`. Older instructions are already in WB and complete
+normally. MRET is handled the same way (redirect to `mepc`).
+
+### 7.5 CSR instructions
+
+CSRs are read and written in MEM, so a CSR write never happens for an instruction that is
+squashed. Every CSR instruction, read or write, flushes the younger instructions and restarts
+fetch after it. They then see any new CSR value (`mtvec`, `mstatus`, the counters), and read
+the CSR instruction's result from the register file, so no CSR forwarding path is needed. CSR
+instructions are rare, so the cost is small, and the behavior matches the out-of-order core
+(section 8.5).
+
+### 7.6 FENCE and FENCE.I
+
+The data path keeps memory in program order, so FENCE is a no-op. FENCE.I waits for the data
+port's outstanding writes to complete, then flushes IF, ID and EX and refetches the next
+instruction, so later fetches see earlier stores.
+
+---
+
+## 8. Milestone 2: out-of-order core
+
+### 8.1 Parameters
+
+| Parameter | Default | Formal configuration (section 12) |
+|---|---|---|
+| `FETCH_WIDTH`, `DECODE_WIDTH`, `RENAME_WIDTH`, `COMMIT_WIDTH` | 2 (1 in Phase 5) | 1, then 2 |
+| `FETCH_QUEUE_DEPTH` | 8 | 2 |
+| `PHYS_REGS` | 64 | 40 |
+| `ROB_ENTRIES` | 64 | 8 |
+| `BR_CHECKPOINTS` | 4 | 2 |
+| `IQ_ALU_DEPTH`, `IQ_BR_DEPTH`, `IQ_MD_DEPTH`, `IQ_MEM_DEPTH` | 16, 8, 4, 8 | 2 each |
+| `NUM_ALU` | 2 | 1 |
+| `LQ_ENTRIES`, `SQ_ENTRIES` | 16, 16 | 2, 2 |
+
+### 8.2 Overview
+
+```mermaid
+flowchart LR
+    F["Fetch<br/>aligned block"] --> FQ["Fetch queue"]
+    FQ --> D["Decode"]
+    D --> R["Rename<br/>RAT, free list,<br/>checkpoints"]
+    R --> DS["Dispatch"]
+    DS --> ROB["ROB"]
+    DS --> IQA["IQ ALU"]
+    DS --> IQB["IQ branch"]
+    DS --> IQM["IQ mul/div"]
+    DS --> IQL["IQ memory"]
+    DS --> LSQ["Load queue,<br/>store queue"]
+    IQA --> ALU0["ALU 0"] & ALU1["ALU 1"]
+    IQB --> BRU["Branch unit"]
+    IQM --> MDU["Mul/div unit"]
+    IQL --> AGU["Address<br/>generation"] --> LSQ
+    ALU0 & ALU1 & BRU & MDU & LSQ --> PRF["Physical<br/>register file"]
+    PRF --> IQA & IQB & IQM & IQL
+    ROB --> C["Commit"]
+    C --> LSQ
+    BRU -. "mispredict: restore checkpoint" .-> R
+    C -. "exception / serialize: flush" .-> F
+```
+
+### 8.3 Front end, decode and rename
+
+- **Fetch** requests one aligned block of `FETCH_WIDTH` instructions per cycle. Instructions
+  before the PC in the block are dropped. Until M3 the next block is the sequential one (static
+  not-taken); redirects come from the branch unit and from commit.
+- **Rename** maps up to `RENAME_WIDTH` instructions per cycle. Within a group, a later
+  instruction's source that names an earlier instruction's destination takes that instruction's
+  new physical register (intra-group bypass). Destination `x0` is never renamed.
+- **Register alias table (RAT):** the speculative RAT is updated at rename. The committed RAT is
+  updated at commit and holds the architectural state.
+- **Free list:** a circular buffer of free physical registers. Rename takes from the head. Commit
+  returns the *previous* mapping of each committed destination. At reset, `x1`-`x31` map to
+  physical registers 1 to 31, `x0` maps to physical 0 (hardwired zero, never freed), and the free
+  list holds the rest.
+- **Branch checkpoints:** each in-flight branch or JALR saves the speculative RAT and the free
+  list head pointer. Dispatch stalls when all `BR_CHECKPOINTS` are in use. On a mispredict, both
+  are restored in one cycle and the younger instructions are squashed. Registers allocated after
+  the branch return to the free list because the head pointer moves back.
+- **Exceptions and other commit-time flushes** copy the committed RAT into the speculative RAT
+  and set the free list head to its committed position.
+
+### 8.4 Issue, wakeup and select
+
+- Separate issue queues for ALU (shared by `NUM_ALU` units), branch, multiply/divide and memory
+  (address generation). Each queue selects the **oldest ready** entry per functional unit per
+  cycle, using ROB age.
+- **Wakeup:** a single-cycle ALU op broadcasts its destination tag when it is selected, so a
+  dependent ALU op can be selected in the next cycle (back-to-back). Multi-cycle units broadcast
+  when their result is known to be ready.
+- **Loads** wake their dependents only when the load data is available. There is no speculative
+  load wakeup or replay in M2. This can be revisited in M3 with measurements.
+- An issue queue never selects an entry with an operand that is not ready (formal property,
+  section 12.3).
+
+### 8.5 Reorder buffer and commit
+
+- `ROB_ENTRIES` entries, allocated in program order at dispatch, up to `COMMIT_WIDTH` committed
+  per cycle in order.
+- An instruction commits when it is complete and every older instruction has committed.
+  Exceptions are recorded in the entry and taken only when it reaches the head: precise state.
+- **Serializing instructions** (CSR accesses, ECALL, EBREAK, MRET, FENCE, FENCE.I, WFI, and in M4
+  SFENCE.VMA and all atomics) wait until they are at the head of the ROB and the store queue has
+  drained, execute alone, commit alone, and then flush the younger instructions and refetch. This
+  gives counters, CSRs and traps the same simple semantics as the in-order core (`minstret` read
+  at the head sees exactly the older retired instructions).
+- RVFI packets are produced at commit only (section 10).
+
+### 8.6 Load/store unit
+
+- **Store queue:** stores get an entry at dispatch, their address and data when they execute,
+  and write memory only after they commit, oldest first.
+- **Load queue:** loads get an entry at dispatch. A load issues only when the addresses of all
+  older stores are known (conservative disambiguation). It then takes data from the youngest
+  older store that fully covers it (store-to-load forwarding), or from memory if no older store
+  overlaps. A partial overlap makes the load wait until that store has written memory.
+- A memory-dependence predictor is an optional later improvement and needs its own spec change.
+- Loads may execute speculatively. A load squashed by a mispredict discards its response.
+- Accesses to I/O regions (section 2) execute only at the head of the ROB, because a read can
+  have side effects.
+
+### 8.7 FENCE.I
+
+FENCE.I is serializing: at the head, it waits for the store queue to drain and the data port's
+writes to complete, then flushes the core and refetches. From M3 on it also writes back the L1D
+and invalidates the L1I (section 9.2).
+
+### 8.8 Hooks for the A extension (built in M4)
+
+The load/store unit and commit logic are built in M2 so that M4 can add LR/SC and AMOs without
+restructuring the queues:
+- **Entry type field.** Load-queue and store-queue entries carry a type field from M2 (load,
+  store; M4 adds LR, SC, AMO). Atomics occupy one store-queue entry (and one load-queue entry
+  for LR and AMOs), so queue capacity and ordering logic do not change.
+- **Commit-time memory port.** The store-drain path is a small state machine that can perform a
+  read, a write, or a read followed by a write while holding the data port (no other request
+  between them). In M2 it only writes. M4 uses the read-modify-write sequence for AMOs, with the
+  ALU operation done in the LSU.
+- **Execute at head.** LR, SC and AMOs are serializing (section 8.5): they run at the head of
+  the ROB with the store queue drained, so `aq`/`rl` ordering holds trivially on a single hart,
+  and no younger load can have read a stale value (younger instructions are refetched).
+- **Reservation register.** One reservation (address, valid) lives in the LSU. LR sets it. SC
+  checks and clears it, and writes 0 (success) or 1 to `rd` at commit. Traps and MRET clear it.
+  M4 may also clear it on other events the ISA allows, which co-simulation handles with rule S7.
+- **Exceptions.** A misaligned atomic raises store/AMO address misaligned (LR raises load
+  address misaligned), checked at address generation like other accesses.
+- **No bus atomics.** The memory interface needs no atomic operations while the core is the
+  only bus master.
+
+### 8.9 RVFI on the out-of-order core
+
+Each ROB entry has an RVFI side record (PC, instruction, source register values, result, memory
+address, masks and data, next PC, trap). It is filled as the instruction executes and emitted at
+commit. The side records exist only when `RVFI_EN` = 1, so they cost nothing in FPGA builds.
+
+---
+
+## 9. Milestones 3 and 4 (preliminary)
+
+### 9.1 Branch prediction (M3)
+
+gshare (then TAGE), a BTB and a return address stack. Predictor tables and the BTB are trained
+at commit. Global history is updated speculatively at fetch and repaired from the branch
+checkpoint on a mispredict. The exact pipeline placement is fixed in Phase 8.
+
+### 9.2 Caches and memory (M3)
+
+- Set-associative L1I and L1D outside the core boundary, between the core ports (section 3.2) and
+  AXI4. The L1D is write-back, write-allocate. Blocking first; MSHRs are a stretch goal.
+- FENCE.I writes back dirty L1D lines and invalidates the L1I before refetching.
+- The HTIF words and the syscall buffers must be visible to the harness: either the region of the
+  `.tohost` section is uncacheable (PMA table), or the harness reads memory through the caches.
+  This is decided in Phase 9.
+- A bus error on a load or fetch becomes a precise access fault, recorded in the ROB. A bus error
+  on a committed store cannot be precise; in simulation it is a fatal harness error, and the
+  hardware handling is decided in Phase 9.
+
+### 9.3 Privileged system (M4)
+
+S and U modes, Sv32 with I-TLB and D-TLB and a page-table walker, SFENCE.VMA, the A extension
+(section 8.8), CLINT, PLIC and a UART at the addresses in section 2. Interrupts are taken at the
+commit boundary of the ROB head. The CSR table in section 4 is extended in Phase 10, again
+measured against Spike in the matching configuration.
+
+---
+
+## 10. RVFI retirement port
+
+### 10.1 Signals
+
+The core drives the RISC-V Formal Interface (RVFI) as defined by riscv-formal (`docs/rvfi.rst` in
+the pinned submodule). Inside the core the ports carry the project's `o_` prefix
+(`o_rvfi_valid`, ...). The riscv-formal wrapper and the harness connect them to the standard
+names. `NRET` channels are packed side by side; channel 0 is the oldest instruction in a cycle.
+
+| Signal | Width | Content |
+|---|---|---|
+| `rvfi_valid` | `NRET` | channel holds a retired (or trapped) instruction |
+| `rvfi_order` | `64*NRET` | instruction index: 0, 1, 2, ... with no gaps or repeats |
+| `rvfi_insn` | `32*NRET` | instruction word |
+| `rvfi_trap` | `NRET` | the instruction raised an exception |
+| `rvfi_halt` | `NRET` | 0 (the core never halts) |
+| `rvfi_intr` | `NRET` | first instruction of an interrupt handler (0 until M4) |
+| `rvfi_mode` | `2*NRET` | privilege mode (3 until M4) |
+| `rvfi_ixl` | `2*NRET` | 1 (XLEN 32) |
+| `rvfi_rs1_addr`, `rvfi_rs2_addr` | `5*NRET` | source registers read (0 if unused) |
+| `rvfi_rs1_rdata`, `rvfi_rs2_rdata` | `32*NRET` | their values |
+| `rvfi_rd_addr` | `5*NRET` | destination (0 if none or `x0`) |
+| `rvfi_rd_wdata` | `32*NRET` | value written (0 when `rd_addr` is 0) |
+| `rvfi_pc_rdata`, `rvfi_pc_wdata` | `32*NRET` | PC of the instruction, PC of the next instruction |
+| `rvfi_mem_addr` | `32*NRET` | byte address of the access |
+| `rvfi_mem_rmask`, `rvfi_mem_wmask` | `4*NRET` | bytes read, bytes written |
+| `rvfi_mem_rdata`, `rvfi_mem_wdata` | `32*NRET` | data read (before), data written (after) |
+| `rvfi_csr_<name>_{rmask,wmask,rdata,wdata}` | `32*NRET` each | for `mstatus`, `misa`, `mie`, `mtvec`, `mscratch`, `mepc`, `mcause`, `mtval`, `mip`, `mcycle`, `minstret` (and `mcycleh`, `minstreth`) |
+
+### 10.2 Conventions
+
+- **Unaligned memory field:** `RISCV_FORMAL_ALIGNED_MEM` is not set. `rvfi_mem_addr` is the
+  address of the lowest byte accessed and the masks start at bit 0.
+- **Trap packets:** a trapping instruction is reported with `rvfi_trap` = 1, `rd_addr` = 0, no
+  memory masks, and `rvfi_pc_wdata` = the trap handler address. It has an order index but does
+  not increment `minstret`. Its CSR fields show the trap entry writes (`mcause`, `mepc`, `mtval`,
+  `mstatus`), which co-simulation compares.
+- **Interrupts (M4):** the interrupted instruction is not reported. The first handler instruction
+  has `rvfi_intr` = 1.
+- **No rollback:** packets are only produced at commit, so `RISCV_FORMAL_ROLLBACK` is not used.
+- **Order** is counted at commit, which is program order.
+- **Disabled port:** with `RVFI_EN` = 0, every RVFI output is constant zero.
+
+---
+
+## 11. Co-simulation contract
+
+The Verilator harness links Spike (`libriscv`) and steps it once for every RVFI packet. The
+harness is specified in detail in Phase 1, batch 2. This section fixes what is compared and the
+only cases where Spike's state is overridden.
+
+### 11.1 Spike configuration
+
+- ISA `rv32im_zicsr_zifencei`, privilege `m`, 0 PMP regions, 0 triggers, WFI as no-op (M1 to
+  M3): the flags used for `reports/spike_csr_map.txt`.
+- Memory regions identical to the core's PMA table. No device that the core lacks: in M1 to M3
+  Spike runs with a device tree that has no CLINT, PLIC or UART, so its `mip` stays zero. If the
+  pinned Spike cannot run without a CLINT, rule S5 applies instead (logged).
+- Start state copies the core's reset state: PC = `RESET_PC`, all registers 0, CSR reset values
+  from section 4. Spike's boot ROM is skipped (it would otherwise set `a0` and `a1`).
+- The program is loaded into both memories from the same ELF.
+
+### 11.2 Per-packet comparison
+
+For every RVFI packet, after stepping Spike once:
+- PC (`pc_rdata`), instruction word, next PC (`pc_wdata`);
+- trap flag and, on a trap, `mcause`, `mepc`, `mtval` and `mstatus` after trap entry;
+- destination register number and value;
+- memory access: address, read/write masks, write data (and read data outside synced regions);
+- every CSR on the RVFI CSR port that the packet writes, after the write.
+
+The first difference stops the run. The harness prints both traces for the last 32 packets and
+the mismatching fields.
+
+### 11.3 Sync rules
+
+These are the only cases where the harness changes Spike's state to match the core. Every
+override is written to the run log as one line:
+`SYNC <order> <pc> <rule> <target> <core value> <spike value>`. The run summary counts overrides
+per rule, so a synced instruction is never silent.
+
+| Rule | When | Action |
+|---|---|---|
+| S1 | read of `mcycle` or `mcycleh` | copy the core's `rd` value into Spike's `rd` |
+| S2 | read of an implemented `mhpmcounterN`(`h`) or `mhpmeventN` | copy the core's `rd` value |
+| S3 | read of `marchid` | copy the core's `rd` value (Spike reports its own architecture ID, 5) |
+| S4 | load from a synced region: I/O regions (section 2) and the HTIF words (section 6) | Spike's load returns the core's `rvfi_mem_rdata` through a device model, so sign extension and `rd` are computed by Spike. Stores to these regions are compared, not applied. |
+| S5 | read of `mip` while Spike has a CLINT the core lacks (fallback only) | copy the core's `rd` value |
+| S6 | any CSR write to `misa` | after the step, restore Spike's `misa` to the core's value (Spike lets software clear the M bit; the core's `misa` is read-only) |
+| S7 | M4: SC whose result differs because the core dropped its reservation | clear Spike's reservation before stepping, so its SC fails the same way |
+| S8 | M4: interrupt taken (`rvfi_intr` = 1) | raise the same interrupt in Spike at the same instruction boundary, then compare `mcause` and `mepc`. Spike's own interrupt sources are disabled, so Spike never takes an interrupt by itself. |
+
+Any CSR that Spike and the core disagree on and that is not listed here is a mismatch. New sync
+rules need the owner's approval and a decision record.
+
+### 11.4 Counters compared, not synced
+
+`minstret` is defined by the ISA (instructions retired), so it is compared like any other
+register. A difference is a bug in the core or in Spike, and is logged as one.
+
+---
+
+## 12. Formal verification configuration
+
+### 12.1 riscv-formal
+
+riscv-formal runs on every core version through the RVFI port, with a checks configuration per
+core under `tb/formal/`. The checks are bounded model checks: they prove the property for all
+input sequences up to the configured depth.
+
+| Setting | Value |
+|---|---|
+| `isa` | `rv32im` |
+| `nret` | 1 (in-order, OoO Phase 5), 2 (OoO Phase 6 on) |
+| `RISCV_FORMAL_ALTOPS` | set: multiply/divide replaced by riscv-formal's alternative operations |
+| `RISCV_FORMAL_BLACKBOX_REGS` | set for `insn` checks |
+| memory | unconstrained `imem`/`dmem` responses within the protocol of section 3.3, with fairness assumptions for liveness checks |
+| checks | `insn` (every instruction), `reg`, `pc_fwd`, `pc_bwd`, `unique`, `causal`, `causal_mem`, `ill`, `csrw`, `csr_ill`, `csrc_upcnt` (`mcycle`, `minstret`), `liveness`, `hang`, `cover` |
+
+Depth targets are set per core in Phase 3 (in-order) and Phase 5 (out-of-order) from the cover
+traces: each check's depth must reach at least the latency of the longest path from fetch to
+retirement, plus margin. The chosen depths and solver run times go in the formal report.
+
+### 12.2 Reduced out-of-order configuration
+
+The full out-of-order core is too large for bounded checks at a useful depth. riscv-formal runs on
+the same RTL with the reduced parameters in section 8.1 (ROB 8, 40 physical registers,
+2-entry queues, 2 checkpoints). Every structure keeps the same logic. Only its size changes, and
+each size stays large enough to exercise full, empty, wrap-around and checkpoint-exhaustion
+cases. The default configuration is covered by co-simulation and by the block-level proofs below.
+
+### 12.3 Block-level properties (SymbiYosys)
+
+Proved with k-induction where it converges, otherwise bounded, on both the default and the
+reduced sizes:
+- No physical register is both free and mapped (speculative or committed RAT).
+- The free list never loses or duplicates a register: every physical register is in exactly one
+  of the free list, the committed RAT, or the destination of an in-flight instruction.
+- The ROB commits in order, never commits an incomplete entry, and its occupancy count matches its
+  pointers.
+- An issue queue never selects an entry with an operand that is not ready.
+- A checkpoint restore returns the RAT and free list to exactly the state saved at the branch.
+- The store queue writes memory in program order and only for committed stores.
+
+---
+
+## 13. Open items
+
+| Item | Decided in |
+|---|---|
+| Exact multiply/divide latencies | Phase 2 |
+| riscv-formal depths per check | Phases 3 and 5 |
+| M2 performance counter events | Phase 5 |
+| Whether Spike can run without a CLINT (otherwise rule S5) | Phase 1, harness batch |
+| Predictor placement and timing | Phase 8 |
+| HTIF visibility with caches; store bus errors in hardware | Phase 9 |
+| M4 CSR set, interrupt delivery details, reservation-loss events | Phase 10 |
