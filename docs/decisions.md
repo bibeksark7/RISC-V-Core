@@ -236,15 +236,20 @@ difference is a real bug in the core or in Spike, and syncing it would hide that
 riscv-formal wrapper and harness map them to the standard names. The port is always present; with
 `RVFI_EN` = 0 it is tied to zero and its logic is removed. Packets are produced only at commit
 (no rollback interface), `rvfi_order` is counted at commit, and a trap packet's `pc_wdata` is the
-trap handler address (spec section 10).
+trap handler address (spec section 10). With `NRET` > 1, valid channels are contiguous from
+channel 0 in program order, a trap packet is the youngest valid channel, and a serializing
+instruction retires alone.
 
 **Alternatives.** Standard `rvfi_*` names on the core; an `ifdef` around the ports; reporting
-speculative packets with rollback.
+speculative packets with rollback; valid channels in any position, ordered only by
+`rvfi_order`.
 
 **Reason.** One naming rule for all core ports, and no conditional ports, keeps the interface
 stable across builds. Commit-only packets give co-simulation and formal the same view, in program
 order. Setting `pc_wdata` to the handler address keeps `rvfi_intr` for interrupts only, which is
-what riscv-formal's PC checks expect.
+what riscv-formal's PC checks expect. Contiguous, ordered channels let the harness step Spike
+channel by channel without sorting, and match riscv-formal's rule that the highest channel wins
+when two channels write the same register.
 
 ---
 
@@ -341,3 +346,40 @@ blocks only.
 with the ROB size. With a 64-entry ROB that depth is out of reach, while the reduced
 configuration still exercises full, empty, wrap-around and checkpoint-exhaustion behavior in the
 same logic. Co-simulation and the block-level proofs cover the default sizes.
+
+---
+
+## D-022: Interrupt-pending bits in co-simulation (M4)
+
+**Decision.** Spike runs without interrupt sources of its own. In M4, every read of `mip` or `sip`
+takes the device-driven pending bits (MSIP, MTIP, MEIP and the PLIC's part of SEIP) from the
+core, and compares the bits that software can write (rule S5, spec section 11.3). Interrupts are
+injected into Spike only when the core takes one (rule S8).
+
+**Alternatives.** Copying the core's interrupt lines into Spike's `mip` on every step; copying
+the whole `mip` value on every read.
+
+**Reason.** If Spike saw the pending lines directly, it would take an interrupt at the first
+instruction boundary after the line rises, while the core takes it a few instructions later,
+when the request reaches the ROB head. Every such interrupt would then be a false mismatch.
+Copying only the device-driven bits keeps the comparison on the bits software controls. A
+software write to SSIP or STIP is then still checked against Spike.
+
+---
+
+## D-023: riscv-formal CSR checks on an explicit CSR list
+
+**Decision.** The riscv-formal checks configuration lists the CSRs on the core's RVFI port
+explicitly and does not use riscv-formal's `csr_spec` default set. The checks are `csrw` for each
+listed CSR, `csr_ill` on one unimplemented address per address block, `csrc_inc` on `mcycle` and
+`minstret`, `csrc_upcnt` on `mcycle`, `csrc_const` on `misa`, `csrc_zero` on the reserved
+`mstatus` bits and `csrc_any` on `mscratch` (spec section 12.1).
+
+**Alternatives.** The `csr_spec` default set, which requires RVFI CSR fields for all 29
+`mhpmcounter` and `mhpmevent` registers and the identification CSRs; `csr_ill` on all unimplemented
+addresses.
+
+**Reason.** The default set would add more than 60 RVFI CSR field groups whose values are either
+constant or synced, so formal would only check the port wiring. The co-simulation sweep (CSR-1)
+already compares every address and every write mask with Spike. One `csr_ill` check per address
+block catches a decoder that accepts a whole range, without thousands of near-identical proofs.

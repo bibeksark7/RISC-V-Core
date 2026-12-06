@@ -144,7 +144,7 @@ Out-of-order sizes are listed in section 8.1.
 | `i_dmem_rsp_valid` | in | 1 | data response (reads and writes) |
 | `i_dmem_rsp_rdata` | in | 32 | the aligned word containing the addressed bytes |
 | `i_dmem_rsp_err` | in | 1 | bus error (section 2) |
-| `i_irq_m_soft`, `i_irq_m_timer`, `i_irq_m_ext`, `i_irq_s_ext` | in | 1 each | interrupt lines; unused and tied to 0 until M4 (an assertion checks this) |
+| `i_irq_m_soft`, `i_irq_m_timer`, `i_irq_m_ext`, `i_irq_s_ext` | in | 1 each | interrupt lines; unused and tied to 0 until M4 (assertion SVA-1 in the verification plan) |
 | `o_rvfi_*` | out | section 10 | retirement trace |
 
 ### 3.3 Memory interface protocol
@@ -190,7 +190,7 @@ CSR-1).
 | `0x341` | `mepc` | 0 | `0xFFFF_FFFC` | | compare |
 | `0x342` | `mcause` | 0 | all | all 32 bits stored | compare |
 | `0x343` | `mtval` | 0 | all | | compare |
-| `0x344` | `mip` | 0 | none | read-only zero in M1 to M3 (no interrupt sources) | rule S5 |
+| `0x344` | `mip` | 0 | none | read-only zero in M1 to M3 (no interrupt sources). Spike's default platform reads `0x80` (MTIP from its CLINT); section 11.1 removes that CLINT | compare (rule S5 only if Spike keeps its CLINT) |
 | `0x7A0`-`0x7A3` | `tselect`, `tdata1`-`3` | 0 | none | no triggers: read-only zero, writes ignored | compare |
 | `0x7A4` | `tinfo` | 0 | none | read-only zero | compare |
 | `0x7A8` | `mcontext` | 0 | `0x0000_003F` | storage only, no function | compare |
@@ -548,7 +548,8 @@ names. `NRET` channels are packed side by side; channel 0 is the oldest instruct
 | `rvfi_mem_addr` | `32*NRET` | byte address of the access |
 | `rvfi_mem_rmask`, `rvfi_mem_wmask` | `4*NRET` | bytes read, bytes written |
 | `rvfi_mem_rdata`, `rvfi_mem_wdata` | `32*NRET` | data read (before), data written (after) |
-| `rvfi_csr_<name>_{rmask,wmask,rdata,wdata}` | `32*NRET` each | for `mstatus`, `misa`, `mie`, `mtvec`, `mscratch`, `mepc`, `mcause`, `mtval`, `mip`, `mcycle`, `minstret` (and `mcycleh`, `minstreth`) |
+| `rvfi_csr_<name>_{rmask,wmask,rdata,wdata}` | `32*NRET` each | for `mstatus`, `misa`, `mie`, `mtvec`, `mscratch`, `mepc`, `mcause`, `mtval`, `mip` |
+| `rvfi_csr_mcycle_*`, `rvfi_csr_minstret_*` | `64*NRET` each | full 64-bit counter; an access to `mcycleh` or `minstreth` uses bits 63:32 of the same fields, as riscv-formal defines for RV32 |
 
 ### 10.2 Conventions
 
@@ -562,6 +563,13 @@ names. `NRET` channels are packed side by side; channel 0 is the oldest instruct
   has `rvfi_intr` = 1.
 - **No rollback:** packets are only produced at commit, so `RISCV_FORMAL_ROLLBACK` is not used.
 - **Order** is counted at commit, which is program order.
+- **Channels (`NRET` > 1):** the valid channels in a cycle are contiguous from channel 0, and
+  `rvfi_order` increases by one from each valid channel to the next, so channel 0 holds the
+  oldest instruction. When two channels write the same register, the higher channel is the
+  younger one, which is riscv-formal's rule for resolving that case. A trap packet is the youngest
+  valid channel in its cycle, because the younger instructions are flushed. A serializing
+  instruction (section 8.5) is the only valid channel in its cycle. An assertion checks these
+  rules (verification plan SVA-2).
 - **Disabled port:** with `RVFI_EN` = 0, every RVFI output is constant zero.
 
 ---
@@ -585,7 +593,8 @@ only cases where Spike's state is overridden.
 
 ### 11.2 Per-packet comparison
 
-For every RVFI packet, after stepping Spike once:
+Packets are processed in `rvfi_order` order, which within a cycle is channel 0 first (section
+10.2). For every packet, after stepping Spike once:
 - PC (`pc_rdata`), instruction word, next PC (`pc_wdata`);
 - trap flag and, on a trap, `mcause`, `mepc`, `mtval` and `mstatus` after trap entry;
 - destination register number and value;
@@ -608,7 +617,7 @@ per rule, so a synced instruction is never silent.
 | S2 | read of an implemented `mhpmcounterN`(`h`) or `mhpmeventN` | copy the core's `rd` value |
 | S3 | read of `marchid` | copy the core's `rd` value (Spike reports its own architecture ID, 5) |
 | S4 | load from a synced region: I/O regions (section 2) and the HTIF words (section 6) | Spike's load returns the core's `rvfi_mem_rdata` through a device model, so sign extension and `rd` are computed by Spike. Stores to these regions are compared, not applied. |
-| S5 | read of `mip` while Spike has a CLINT the core lacks (fallback only) | copy the core's `rd` value |
+| S5 | M1 to M3: read of `mip` while Spike has a CLINT the core lacks (fallback only). M4: every read of `mip` or `sip` | M1 to M3: copy the core's `rd` value. M4: copy only the pending bits driven by devices (MSIP, MTIP, MEIP and the PLIC's part of SEIP) from the core's `rd` value; the bits software can write (SSIP, STIP, the software part of SEIP) come from Spike's own state and are compared |
 | S6 | any CSR write to `misa` | after the step, restore Spike's `misa` to the core's value (Spike lets software clear the M bit; the core's `misa` is read-only) |
 | S7 | M4: SC whose result differs because the core dropped its reservation | clear Spike's reservation before stepping, so its SC fails the same way |
 | S8 | M4: interrupt taken (`rvfi_intr` = 1) | raise the same interrupt in Spike at the same instruction boundary, then compare `mcause` and `mepc`. Spike's own interrupt sources are disabled, so Spike never takes an interrupt by itself. |
@@ -638,7 +647,15 @@ input sequences up to the configured depth.
 | `RISCV_FORMAL_ALTOPS` | set: multiply/divide replaced by riscv-formal's alternative operations |
 | `RISCV_FORMAL_BLACKBOX_REGS` | set for `insn` checks |
 | memory | unconstrained `imem`/`dmem` responses within the protocol of section 3.3, with fairness assumptions for liveness checks |
-| checks | `insn` (every instruction), `reg`, `pc_fwd`, `pc_bwd`, `unique`, `causal`, `causal_mem`, `ill`, `csrw`, `csr_ill`, `csrc_upcnt` (`mcycle`, `minstret`), `liveness`, `hang`, `cover` |
+| checks | `insn` (every instruction), `reg`, `pc_fwd`, `pc_bwd`, `unique`, `causal`, `causal_mem`, `ill`, `liveness`, `hang`, `cover`, and the CSR checks below |
+| CSR list | given explicitly in the `[csrs]` section of the checks configuration: the CSRs on the RVFI port (section 10.1). riscv-formal's `csr_spec` default set is not used, because it expects RVFI CSR fields for every `mhpmcounter`, `mhpmevent` and identification CSR, which the CSR sweep (verification plan CSR-1) covers in co-simulation instead |
+| `csrw` | every listed CSR: the RVFI CSR fields agree with the instruction's effect |
+| `csr_ill` | the `[illegal_csrs]` section: one unimplemented address from each address block (PMP, supervisor, user counters, custom ranges and the others), read and write, and the read-only identification CSRs, write only. The sweep of all 4096 addresses is done in co-simulation (verification plan CSR-1) |
+| `csrc_inc` | `mcycle`, `minstret`: a read never returns less than the previous read, unless the counter was written |
+| `csrc_upcnt` | `mcycle`: strictly increases between reads when it is not written |
+| `csrc_const` | `misa` = `0x4000_1100` |
+| `csrc_zero` | reserved bits of `mstatus` |
+| `csrc_any` | `mscratch` |
 
 Depth targets are set per core in Phase 3 (in-order) and Phase 5 (out-of-order) from the cover
 traces: each check's depth must reach at least the latency of the longest path from fetch to
@@ -650,7 +667,11 @@ The full out-of-order core is too large for bounded checks at a useful depth. ri
 the same RTL with the reduced parameters in section 8.1 (ROB 8, 40 physical registers,
 2-entry queues, 2 checkpoints). Every structure keeps the same logic. Only its size changes, and
 each size stays large enough to exercise full, empty, wrap-around and checkpoint-exhaustion
-cases. The default configuration is covered by co-simulation and by the block-level proofs below.
+cases. Cover properties show that these cases are reached within the check depth: ROB full, ROB
+pointer wrap-around, each issue queue full, load and store queue full, free list empty, and all
+checkpoints in use (verification plan FORM-2). A case that is not reached within the depth means
+the depth or the reduced sizes are wrong. The default configuration is covered by co-simulation
+and by the block-level proofs below.
 
 ### 12.3 Block-level properties (SymbiYosys)
 
@@ -675,6 +696,8 @@ reduced sizes:
 | riscv-formal depths per check | Phases 3 and 5 |
 | M2 performance counter events | Phase 5 |
 | Whether Spike can run without a CLINT (otherwise rule S5) | Phase 1, harness batch |
+| How the harness maps the HTIF words in Spike for rule S4 (they lie inside RAM, so Spike's RAM is split around them) | Phase 1, harness batch |
 | Predictor placement and timing | Phase 8 |
 | HTIF visibility with caches; store bus errors in hardware | Phase 9 |
 | M4 CSR set, interrupt delivery details, reservation-loss events | Phase 10 |
+| M4: the `time` CSR and how its reads are synced; whether Spike takes an interrupt from a software-written pending bit at the same boundary as the core | Phase 10 |
