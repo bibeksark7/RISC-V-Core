@@ -145,3 +145,199 @@ exist.
 **Reason.** A deterministic report can be compared byte for byte, so any tool upgrade shows up
 as a reviewable diff instead of going unnoticed. Without dates or paths, the report only
 changes when a version actually changes.
+
+---
+
+## D-010: Platform memory map follows Spike's default layout
+
+**Decision.** RAM at `0x8000_0000` (also the reset PC), CLINT at `0x0200_0000`, PLIC at
+`0x0C00_0000`, UART at `0x1000_0000` (spec section 2).
+
+**Alternatives.** A project-specific map (for example RAM at 0); the DE10-Lite or the CNN SoC
+map.
+
+**Reason.** The same addresses then work in Spike, in OpenSBI's generic platform (M4) and in the
+riscv-tests and compliance linker scripts, which already place code at `0x8000_0000`. Board
+top-levels translate addresses outside the core, so the core always sees one map.
+
+---
+
+## D-011: Access faults come from a PMA check before the access
+
+**Decision.** The core checks fetch and data addresses against a static region table before
+issuing them, and raises access faults from that check. A bus error response is never expected
+for an access that passed the check (spec section 2).
+
+**Alternatives.** Raising access faults from the memory's error response.
+
+**Reason.** Faults known before the access keep traps precise without waiting for a response: in
+the in-order pipeline every exception is known by the end of EX, so MEM can be a clean commit
+point; in the out-of-order core a store never needs to be undone. It also matches how real cores
+check PMAs (and later PMP) before an access.
+
+---
+
+## D-012: In-order commit point at the MEM stage; CSR instructions restart the pipeline
+
+**Decision.** In the 5-stage core, an instruction that enters MEM always completes. Traps, MRET,
+CSR accesses and data requests happen in MEM. Every CSR instruction flushes the younger
+instructions and refetches.
+
+**Alternatives.** Taking traps in WB; forwarding CSR-read results; flushing only after CSR writes.
+
+**Reason.** With all exceptions known by EX (D-011), MEM is the earliest point where nothing
+older can still trap, so a store or CSR write there never has to be undone. Restarting after
+every CSR instruction removes the CSR forwarding path and a stall case, costs little because CSR
+instructions are rare, and matches the out-of-order core, where CSR instructions execute at the
+ROB head.
+
+---
+
+## D-013: CSR set and write masks match the pinned Spike
+
+**Decision.** The core implements exactly the CSRs that the pinned Spike provides for
+`--isa=rv32im_zicsr_zifencei --priv=m --pmpregions=0 --triggers=0`, with the same reset values and
+writable bits (spec section 4). These were measured by reading all 4096 CSR addresses and writing
+all-ones and zero to each one that exists. The exceptions are `misa` (read-only in the core) and
+the identification and counter values covered by sync rules.
+
+**Alternatives.** A minimal CSR set (only what the ISA requires), with each difference from Spike
+handled by syncing in the harness.
+
+**Reason.** Every difference from the reference model is either a sync rule or a mismatch.
+Matching Spike's legal WARL choices (for example the 6-bit `mcontext`, the fully writable
+`mcause`, the read-only-zero trigger CSRs) costs a few flip-flops and keeps the sync list short
+and easy to review. `misa` stays read-only because making the M extension switchable would add
+real logic for no benefit; rule S6 covers it.
+
+---
+
+## D-014: Counters without Zicntr; custom events on mhpmcounters; minstret compared
+
+**Decision.** M1 to M3 implement `mcycle`, `minstret` and `mhpmcounter3` up as M-mode CSRs, and
+not the Zicntr user-level counters. Custom events (stalls, flushes) use `mhpmcounter3` and up,
+with each `mhpmevent` reading its fixed event ID. Co-simulation syncs reads of `mcycle` and of
+the custom counters, but compares `minstret`.
+
+**Alternatives.** Zicntr (`cycle`, `time`, `instret`); custom counters in the custom CSR address
+range; syncing `minstret` reads as well.
+
+**Reason.** `time` needs a timer device, which arrives with the CLINT in M4. Benchmarks run in
+M-mode and can read the M-mode counters directly. The `mhpmcounter` addresses exist in Spike,
+while custom-range CSRs would trap there and need a harder sync. `minstret` is defined by the ISA
+(instructions retired), so comparing it checks the core's retirement count on every read. A
+difference is a real bug in the core or in Spike, and syncing it would hide that.
+
+---
+
+## D-015: RVFI port conventions
+
+**Decision.** The RVFI ports carry the project's `o_` prefix inside the core, and the
+riscv-formal wrapper and harness map them to the standard names. The port is always present; with
+`RVFI_EN` = 0 it is tied to zero and its logic is removed. Packets are produced only at commit
+(no rollback interface), `rvfi_order` is counted at commit, and a trap packet's `pc_wdata` is the
+trap handler address (spec section 10).
+
+**Alternatives.** Standard `rvfi_*` names on the core; an `ifdef` around the ports; reporting
+speculative packets with rollback.
+
+**Reason.** One naming rule for all core ports, and no conditional ports, keeps the interface
+stable across builds. Commit-only packets give co-simulation and formal the same view, in program
+order. Setting `pc_wdata` to the handler address keeps `rvfi_intr` for interrupts only, which is
+what riscv-formal's PC checks expect.
+
+---
+
+## D-016: HTIF serviced on the data-memory interface; HTIF words synced in co-simulation
+
+**Decision.** The harness acts on writes to the low word of `tohost` seen on the data port,
+supports exit and the `write` syscall, and treats any other command as fatal. In co-simulation
+the `tohost` and `fromhost` words are a synced region (rule S4), and Spike's own HTIF is not used
+(spec section 6).
+
+**Alternatives.** Servicing HTIF from RVFI retirement; letting Spike's HTIF run alongside.
+
+**Reason.** Acting on the memory write works with co-simulation off and does not depend on
+retirement timing. The number of times a program polls `fromhost` depends on timing, so without
+the sync rule the core and Spike would run different numbers of loop iterations and mismatch. One
+host avoids servicing the same command twice.
+
+---
+
+## D-017: Co-simulation sync rules are a closed, logged list
+
+**Decision.** Spike's state is overridden only by rules S1 to S8 (spec section 11.3). Every
+override is logged with its rule, and the run summary counts them. Spike runs with the core's
+memory map and without devices the core lacks, and starts from the core's reset state with its
+boot ROM skipped.
+
+**Alternatives.** Copying any differing CSR value; comparing only registers and PC.
+
+**Reason.** A short, explicit list makes every non-compared value reviewable. Logging each
+override means no instruction is silently skipped. Removing Spike's CLINT (with rule S5 as a
+logged fallback) avoids syncing `mip` on every read.
+
+---
+
+## D-018: Branch recovery with RAT checkpoints; commit-time recovery from the committed RAT
+
+**Decision.** Each in-flight branch saves the speculative RAT and the free list head pointer
+(`BR_CHECKPOINTS` = 4). A mispredict restores both in one cycle. Exceptions and other commit-time
+flushes copy the committed RAT and the committed free list head. The free list is a circular
+buffer, and commit returns each instruction's previous mapping.
+
+**Alternatives.** Walking the ROB backwards to undo mappings (no checkpoint storage, but recovery
+takes cycles proportional to the number of squashed instructions); a free bit-vector with
+per-branch copies.
+
+**Reason.** Mispredicts are frequent, so one-cycle recovery matters for IPC, and four 32-entry
+6-bit RAT copies are small. With a circular free list, restoring the head pointer frees every
+register allocated after the branch without tracking them one by one. Recovery from the
+committed RAT is simple and exact for the rarer commit-time flushes.
+
+---
+
+## D-019: Serializing instructions execute alone at the ROB head
+
+**Decision.** CSR accesses, ECALL, EBREAK, MRET, FENCE, FENCE.I, WFI, and in M4 SFENCE.VMA and
+the atomics, wait for the ROB head with the store queue drained, execute and commit alone, then
+flush the younger instructions.
+
+**Alternatives.** Renaming CSRs or executing them speculatively; letting younger instructions
+continue past a FENCE.
+
+**Reason.** These instructions are rare, and their side effects (counters, trap state, ordering)
+are much easier to get right, and to verify against Spike, when nothing else is in flight. A
+counter read at the head sees exactly the older retired instructions.
+
+---
+
+## D-020: A-extension hooks in the M2 load/store unit
+
+**Decision.** From M2, queue entries carry a type field, and the store-drain path is a commit-time
+port that can read, write, or read then write while holding the data port. M4 adds LR/SC and
+AMOs as serializing operations through that port, with one reservation register in the LSU (spec
+section 8.8).
+
+**Alternatives.** Adding atomics later with a separate path around the queues; performing AMOs at
+execute.
+
+**Reason.** The queues and commit logic do not need to be restructured in M4, which was a project
+requirement. Executing atomics at the head with the store queue drained makes ordering (`aq`,
+`rl`) trivial on a single hart and keeps the reservation logic small.
+
+---
+
+## D-021: riscv-formal on a reduced out-of-order configuration
+
+**Decision.** riscv-formal runs on the out-of-order RTL with reduced sizes (ROB 8, 40 physical
+registers, 2-entry queues, 2 checkpoints) and alternative arithmetic for multiply/divide.
+Block-level SymbiYosys properties cover the default sizes as well (spec section 12).
+
+**Alternatives.** Running riscv-formal on the default configuration at a shallow depth; formal on
+blocks only.
+
+**Reason.** Bounded checks need a depth longer than the longest fetch-to-retire path, which grows
+with the ROB size. With a 64-entry ROB that depth is out of reach, while the reduced
+configuration still exercises full, empty, wrap-around and checkpoint-exhaustion behavior in the
+same logic. Co-simulation and the block-level proofs cover the default sizes.
