@@ -1,0 +1,181 @@
+# Verification plan
+
+This plan lists every feature of the specification ([spec.md](spec.md)), the tests and checks
+that cover it, how coverage is measured, and its status. A feature is only marked done when its
+check has been run and has been seen to fail on a deliberately broken design or input.
+
+Status values: **planned**, **in progress**, **done**, **gap** (documented, with reason).
+
+---
+
+## 1. Principles
+
+- **Lockstep co-simulation is the main check.** Every retired instruction is compared with Spike
+  (spec section 11). Directed and random tests mostly provide stimulus; co-simulation decides
+  pass or fail.
+- **No hard-coded latencies.** Tests check behavior through retirement (RVFI) and handshakes,
+  never by counting cycles, so the same tests run unchanged on the in-order and out-of-order
+  cores.
+- **Every checker is tested.** Each checker gets a negative test: an injected mismatch, a mutant
+  or a planted bad input that it must catch.
+- **Reproducible.** Random tests log their seed and replay from it. Every report records the git
+  tree hash of the RTL it ran on, and a checkpoint fails if a report is stale.
+- **Sync is visible.** Every value copied from the core into Spike is logged with its rule
+  (spec 11.3), and run summaries count them.
+
+## 2. Verification layers
+
+| Layer | Tool | Runs in |
+|---|---|---|
+| Lint and synthesizability | `verilator --lint-only -Wall`, Yosys | fast CI |
+| Block unit tests | cocotb + pytest, Python reference models, constrained-random stimulus | fast CI |
+| ISA tests | riscv-tests (`rv32ui`, `rv32um`; M4: `rv32ua`, `rv32mi`, `rv32si`) in co-simulation | fast CI |
+| Compliance | riscv-arch-test through ACT4, Sail 0.16 reference | nightly |
+| Co-simulation | Verilator harness + Spike, every packet compared | fast CI (short), nightly (long) |
+| Random programs | in-house generator; riscv-dv pygen (Phase 3, pending approval of PyVSC) | nightly seed sweeps |
+| Formal | riscv-formal (core), SymbiYosys (block invariants) | nightly |
+| Assertions | SVA bound to blocks, run in Verilator | every simulation |
+| Coverage | functional coverage in the harness, Verilator line and toggle coverage | nightly |
+| Mutation | patch-based RTL mutants, each killed by a named test | checkpoint |
+| Benchmarks | CoreMark, Dhrystone, Embench-IoT in co-simulation and on FPGA | nightly (simulation) |
+
+## 3. Plan
+
+### 3.1 Harness and checker infrastructure (Phase 1)
+
+| ID | Feature | Method | Pass criterion / coverage | Phase | Status |
+|---|---|---|---|---|---|
+| INF-1 | ELF loader | load riscv-tests and project ELFs into the memory model | segments, entry point and `tohost`/`fromhost` found; missing symbols rejected | 1 | planned |
+| INF-2 | Memory model | unit tests of the valid/ready protocol (spec 3.3) with random ready and response delays | in-order responses, one per request, no loss | 1 | planned |
+| INF-3 | HTIF exit and `write` | hello-world (pass and exit code 3), unsupported command | exit codes reported; unsupported command is fatal | 0 (Spike), 1 (harness) | in progress |
+| INF-4 | RVFI trace | decode and print packets from a stub core | fields match the stub's known sequence | 1 | planned |
+| INF-5 | Lockstep checker | stub core replaying a Spike trace, then with injected errors in each compared field (PC, insn, rd, rd value, mem addr/data/mask, trap, CSR) | every injected error stops the run at the right packet with both traces printed | 1 | planned |
+| INF-6 | Sync rules S1-S8 | one directed case per rule, plus a case where a sync is *not* allowed (e.g. a `minstret` difference) | each override logged with its rule; the non-allowed difference is a mismatch | 1 (S1-S6), 10 (S7, S8) | planned |
+| INF-7 | Spike configuration | start state, memory map, no CLINT (spec 11.1) | first packet matches; `mip` reads 0 on Spike, or rule S5 is recorded | 1 | planned |
+| INF-8 | Timeout | program that never exits | run fails at the cycle limit | 1 | planned |
+
+### 3.2 ISA (M1 on, every core)
+
+| ID | Feature | Method | Pass criterion / coverage | Phase | Status |
+|---|---|---|---|---|---|
+| ISA-1 | RV32I | riscv-tests `rv32ui-p-*`, ACT4 `I` | all pass in co-simulation | 2 | planned |
+| ISA-2 | M extension | riscv-tests `rv32um-p-*`, ACT4 `M`; division corner cases (divide by zero, overflow) | all pass; corner cases covered | 2 | planned |
+| ISA-3 | Zicsr | ACT4 `Zicsr`, CSR-1 | all pass | 2 | planned |
+| ISA-4 | Zifencei | ACT4 `Zifencei`, self-modifying-code directed test | stores are fetched after FENCE.I | 2 | planned |
+| ISA-5 | Every opcode | functional coverage bin per instruction | 100% of implemented instructions retired in co-simulation | 3 | planned |
+
+### 3.3 Traps (spec 1.1)
+
+| ID | Feature | Method | Pass criterion / coverage | Phase | Status |
+|---|---|---|---|---|---|
+| TRAP-1 | Each exception cause 0, 1, 2, 3, 4, 5, 6, 7, 11 | directed test per cause and per access size | `mcause`, `mepc`, `mtval`, `mstatus` match Spike | 2 | planned |
+| TRAP-2 | Priority | instructions with two possible exceptions (misaligned and out-of-region access) | the higher-priority cause is taken | 2 | planned |
+| TRAP-3 | Precision | exceptions behind every kind of older and younger instruction (in-order: in each stage; out-of-order: with full queues, during a mispredict) | no side effect from the trapping or any younger instruction | 2, 5 | planned |
+| TRAP-4 | MRET | return paths with MIE/MPIE combinations | state matches Spike | 2 | planned |
+| TRAP-5 | Interrupts | CLINT timer, software, PLIC external; taken at every pipeline state | rule S8 used; `mcause`/`mepc` match | 10 | planned |
+
+### 3.4 CSRs and counters (spec 4, 5)
+
+| ID | Feature | Method | Pass criterion / coverage | Phase | Status |
+|---|---|---|---|---|---|
+| CSR-1 | CSR map sweep | read all 4096 addresses; write all-ones and zero to each existing CSR and read back | trap/no-trap and every read value match Spike (with only rules S1-S3, S6 used) | 2 | planned |
+| CSR-2 | Reset values | read every CSR before any trap | match spec 4 | 2 | planned |
+| CNT-1 | `minstret` | compared on every read; trapping instructions not counted; write then read | matches Spike with no sync | 2 | planned |
+| CNT-2 | `mcycle` | monotonic between reads; write then read | values increase; written value seen next | 2 | planned |
+| CNT-3 | Custom counters | directed programs that cause each event a known number of times | count equals the known number (event counts, not cycle counts) | 2, 5 | planned |
+
+### 3.5 Memory interface (spec 3.3)
+
+| ID | Feature | Method | Pass criterion / coverage | Phase | Status |
+|---|---|---|---|---|---|
+| MEM-1 | Protocol | SVA on both ports (stable request while not ready, outstanding limit, one response per request) | no assertion failure in any run | 2 | planned |
+| MEM-2 | Back-pressure | random ready and response delays in every co-simulation run | all tests still pass; delay bins covered | 2 | planned |
+| MEM-3 | PMA | accesses at region boundaries and outside every region | access fault raised before the access; no bus request issued | 2 | planned |
+
+### 3.6 In-order pipeline (spec 7)
+
+| ID | Feature | Method | Pass criterion / coverage | Phase | Status |
+|---|---|---|---|---|---|
+| PIPE-1 | Forwarding paths | random hazard-heavy programs | every path (MEM to EX, WB to EX, each operand) covered | 2, 3 | planned |
+| PIPE-2 | Load-use stall | directed and random | stall bin covered; results correct | 2 | planned |
+| PIPE-3 | Branch and jump flush | random branch-heavy programs | taken/not-taken per branch type covered | 2, 3 | planned |
+| PIPE-4 | Mul/div stall with hazards | random programs mixing M and dependent ALU ops | covered and correct | 2, 3 | planned |
+| PIPE-5 | CSR restart | CSR instructions followed by dependent instructions | correct values; restart counted | 2 | planned |
+
+### 3.7 Out-of-order core (spec 8)
+
+| ID | Feature | Method | Pass criterion / coverage | Phase | Status |
+|---|---|---|---|---|---|
+| OOO-1 | Free list | cocotb unit test with a Python model; SBY invariants (spec 12.3) | model match; proofs pass | 5 | planned |
+| OOO-2 | RAT and checkpoints | unit test; SBY restore property | model match; proof passes | 5 | planned |
+| OOO-3 | ROB | unit test; SBY in-order commit and occupancy | model match; proofs pass | 5 | planned |
+| OOO-4 | Issue queues, wakeup/select | unit test with random readiness; SBY never-select-not-ready; back-to-back ALU coverage | model match; proof passes; back-to-back bin covered | 5 | planned |
+| OOO-5 | Mispredict recovery | random branch-heavy programs; mispredict with every queue full | co-simulation passes; full-queue x mispredict bins covered | 5 | planned |
+| OOO-6 | Serializing instructions | CSR, ECALL, EBREAK, MRET, FENCE, FENCE.I behind long-latency ops | co-simulation passes | 5 | planned |
+| OOO-7 | 2-wide rename | random programs with intra-group dependences | intra-group bypass bins covered | 6 | planned |
+| OOO-8 | Store queue and commit-time stores | unit test; SBY program-order write property | model match; proof passes | 7 | planned |
+| OOO-9 | Store-to-load forwarding | memory-aliasing random profile; directed full, partial and no-overlap cases for each size | each case covered and correct | 7 | planned |
+| OOO-10 | Disambiguation | loads behind stores with unknown addresses | loads wait; correct results | 7 | planned |
+| OOO-11 | I/O accesses at head | synced-region loads behind speculative work | executed only at the head (assertion) | 7 | planned |
+
+### 3.8 Formal (spec 12)
+
+| ID | Feature | Method | Pass criterion | Phase | Status |
+|---|---|---|---|---|---|
+| FORM-1 | riscv-formal, in-order | checks in spec 12.1 | all pass at the recorded depths | 3 | planned |
+| FORM-2 | riscv-formal, out-of-order | reduced configuration, NRET 1 then 2 | all pass at the recorded depths | 5, 6, 7 | planned |
+| FORM-3 | Block invariants | SBY properties in spec 12.3, default and reduced sizes | proved (k-induction) or bounded with depth recorded | 5, 7 | planned |
+| FORM-4 | Proofs can fail | each formal check run once against a mutant that breaks it | the check fails | 3, 5 | planned |
+
+### 3.9 Random programs and compliance
+
+| ID | Feature | Method | Pass criterion | Phase | Status |
+|---|---|---|---|---|---|
+| RAND-1 | In-house generator | profiles: hazard-heavy, branch-heavy, memory-aliasing, trap-heavy, CSR | at least 10 million instructions per core version match Spike across logged seeds | 3 (in-order), 5-7 | planned |
+| RAND-2 | riscv-dv pygen | default instruction streams (needs PyVSC approval) | same as RAND-1 | 3 | planned |
+| RAND-3 | Replay | rerun a failing seed | identical failure | 3 | planned |
+| COMP-1 | ACT4 compliance | I, M, Zicsr, Zifencei, machine-mode tests | all pass | 3 | planned |
+
+### 3.10 Mutation testing
+
+| ID | Mutant | Must be killed by | Phase | Status |
+|---|---|---|---|---|
+| MUT-1 | forwarding from the wrong stage | PIPE-1, ISA-1 | 3 | planned |
+| MUT-2 | load-use stall removed | PIPE-2 | 3 | planned |
+| MUT-3 | trap does not squash a younger store | TRAP-3 | 3 | planned |
+| MUT-4 | `minstret` counts trapping instructions | CNT-1 | 3 | planned |
+| MUT-5 | wrong `mtval` for one cause | TRAP-1 | 3 | planned |
+| MUT-6 | free list does not return the previous mapping | OOO-1, FORM-3 | 5 | planned |
+| MUT-7 | missed wakeup | OOO-4, random co-simulation | 5 | planned |
+| MUT-8 | checkpoint does not restore the free list | OOO-2, OOO-5 | 5 | planned |
+| MUT-9 | commit out of order | OOO-3, FORM-2 | 5 | planned |
+| MUT-10 | forwarding from the wrong store | OOO-9 | 7 | planned |
+| MUT-11 | load passes an older store with an unknown address | OOO-10 | 7 | planned |
+
+More mutants are added with each block. A surviving mutant is a test gap and is either fixed by
+a new test or recorded here as a gap with its reason.
+
+## 4. Functional coverage goals
+
+Collected in the harness from RVFI and from internal signals exposed for coverage. Goals are 100%
+of the bins below unless a bin is shown to be unreachable, which is recorded with its reason.
+
+| Group | Bins |
+|---|---|
+| Instructions | every implemented instruction; every CSR instruction form on every implemented CSR |
+| Operands | `rd` = `x0`; `rs1` = `rs2`; `rd` = `rs1`; sign and zero corner values (0, -1, min, max) for ALU and M ops |
+| Hazards (in-order) | each forwarding path and operand; load-use; mul/div busy with a dependent |
+| Control flow | taken and not-taken for each branch type; JAL, JALR; misaligned target |
+| Traps | each cause; trap with an older instruction in each later stage; trap during a memory stall |
+| Memory | each size and alignment; back-pressure on each port; PMA boundary |
+| Out-of-order | each queue full; ROB full; free list empty; checkpoints exhausted; mispredict with each of these; back-to-back ALU wakeup; intra-group dependence (2-wide) |
+| LSU | forwarding full, partial, none, per size; load waiting on an unknown store address; store queue full at commit |
+| Caches (M3) | hit, miss, evict clean, evict dirty, for loads, stores and fetches |
+
+Verilator line and toggle coverage is reported per block. Uncovered lines are reviewed, then
+either covered by a new test or explained in the report.
+
+## 5. Reporting
+
+Each nightly run writes reports under `reports/` (coverage, formal, random sweeps, mutation) with
+the RTL tree hash. Checkpoint summaries copy the totals from these reports, never from memory.
