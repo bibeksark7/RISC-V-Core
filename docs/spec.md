@@ -177,8 +177,11 @@ Both ports use the same rules:
 
 The CSR set and every write mask below were measured on the pinned Spike, run with
 `--isa=rv32im_zicsr_zifencei --priv=m --pmpregions=0 --triggers=0 --wfi-as-nop`, by reading all
-4096 CSR addresses and writing all-ones and zero to each one that exists
-(`scripts/spike_csr_probe.py`, output in `reports/spike_csr_map.txt`). The core implements the
+4096 CSR addresses and writing all-ones, zero and eight more patterns (two alternating, six
+seeded random) to each one that exists (`scripts/spike_csr_probe.py`, output in
+`reports/spike_csr_map.txt`). Every existing CSR legalizes bitwise under those patterns: each
+bit either follows the written value or keeps a fixed value, so the "Writable bits" column below
+describes its write behavior completely. The core implements the
 same set with the same behavior, so lockstep co-simulation needs as few sync rules as possible
 (section 11). A directed sweep test repeats this measurement against the core (verification plan
 CSR-1).

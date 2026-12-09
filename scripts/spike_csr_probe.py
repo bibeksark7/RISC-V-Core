@@ -3,21 +3,33 @@
 Builds two bare-metal programs and runs them on Spike with a commit log:
   1. Read every CSR address 0x000-0xFFF; a trap handler skips the ones that trap.
   2. For every CSR that exists: read it before any trap has happened (first-read
-     value), then write all-ones and read back, write zero and read back, and
-     restore it.
+     value), then write all-ones and read back, write zero and read back, write
+     each of a fixed set of patterns (two alternating, the rest seeded random)
+     and read back, and restore it.
 
 The report lists, for each existing CSR, the first-read value, the value after
-each write, and whether the write trapped. spec.md section 4 is based on it.
-The output has no dates and no absolute paths, so it can be regenerated and
-compared.
+the all-ones and zero writes, whether the write trapped, and whether every
+pattern read back as a bitwise model predicts: bits that followed both the
+all-ones and the zero write follow the pattern, and the other bits keep the
+value they showed. A CSR whose legalization is not bitwise (WARL fields that
+depend on the whole value) is marked and its pattern results are listed.
+spec.md section 4 is based on it. The output has no dates and no absolute
+paths, so it can be regenerated and compared.
+
+The script refuses to run if the Spike source tree has uncommitted changes,
+because the report would then not describe the recorded commit, and it records
+the sha256 of the spike binary it ran.
 
 Usage (spike and riscv64-unknown-elf-gcc on PATH, for example after
 `source scripts/tool_env.sh`):
     python scripts/spike_csr_probe.py > reports/spike_csr_map.txt
 """
 
+import hashlib
 import os
+import random
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -36,6 +48,14 @@ RD_READ = 6  # t1: plain reads
 RD_ONES = 29  # t4: read back after writing all-ones
 RD_ZERO = 30  # t5: read back after writing zero
 RS_ONES = 28  # t3: holds all-ones for the write
+RD_PATTERN = 31  # t6: read back after writing a pattern
+
+# Patterns written after all-ones and zero: two alternating ones, then seeded
+# random ones. The seed is fixed so the report is reproducible.
+PATTERN_SEED = 1
+PATTERN_COUNT = 8
+_rng = random.Random(PATTERN_SEED)
+PATTERNS = [0x5555_5555, 0xAAAA_AAAA] + [_rng.getrandbits(32) for _ in range(PATTERN_COUNT - 2)]
 
 NAMES = {
     0x300: "mstatus",
@@ -124,8 +144,10 @@ def mask_program(csrs: list[int]) -> str:
             f"    csrr t4, {a:#x}",
             f"    csrw {a:#x}, zero",
             f"    csrr t5, {a:#x}",
-            f"    csrw {a:#x}, s2",
         ]
+        for pat in PATTERNS:
+            lines += [f"    li t3, {pat:#x}", f"    csrw {a:#x}, t3", f"    csrr t6, {a:#x}"]
+        lines += [f"    csrw {a:#x}, s2"]
     return "\n".join(lines + TRAILER) + "\n"
 
 
@@ -161,7 +183,42 @@ def rd_value(rest: str, rd: int) -> str:
     return m.group(1) if m else "?"
 
 
+def spike_tree_commit(spike_src: Path) -> str:
+    """Return the Spike source commit; fail if the tree has uncommitted changes."""
+    status = run(["git", "-C", str(spike_src), "status", "--porcelain"]).stdout
+    if status.strip():
+        sys.exit(f"spike source tree has uncommitted changes:\n{status}")
+    return run(["git", "-C", str(spike_src), "rev-parse", "HEAD"]).stdout.strip()
+
+
+def sha256_of(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def bitwise_ok(ones: str, zero: str, results: list[str]) -> bool:
+    """True if every pattern read back as the bitwise model predicts."""
+    if ones == "?" or zero == "?" or len(results) != len(PATTERNS) or "?" in results:
+        return False
+    o, z = int(ones, 16), int(zero, 16)
+    follow = o & ~z & 0xFFFF_FFFF
+    stuck_one = o & z
+    return all(
+        int(r, 16) == (p & follow) | stuck_one for p, r in zip(PATTERNS, results, strict=True)
+    )
+
+
 def main() -> int:
+    spike_src = Path(os.environ.get("TOOLS_DIR", Path.home() / "tools")) / "src" / "riscv-isa-sim"
+    commit = spike_tree_commit(spike_src)
+    spike_bin = shutil.which("spike")
+    if spike_bin is None:
+        sys.exit("spike not found on PATH")
+    spike_sha = sha256_of(Path(spike_bin))
+
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         existing = []
@@ -172,6 +229,7 @@ def main() -> int:
         existing = sorted(set(existing))
 
         first, ones, zero, wrote = {}, {}, {}, set()
+        patterns: dict[int, list[str]] = {}
         for insn, rest in build_and_run(mask_program(existing), work, "masks"):
             f = csr_fields(insn)
             if not f:
@@ -184,26 +242,41 @@ def main() -> int:
                     ones[csr] = rd_value(rest, rd)
                 elif rd == RD_ZERO:
                     zero[csr] = rd_value(rest, rd)
+                elif rd == RD_PATTERN:
+                    patterns.setdefault(csr, []).append(rd_value(rest, rd))
             elif funct3 == 1 and rs1 == RS_ONES:
                 wrote.add(csr)
 
-    spike_src = Path(os.environ.get("TOOLS_DIR", Path.home() / "tools")) / "src" / "riscv-isa-sim"
-    commit = run(["git", "-C", str(spike_src), "rev-parse", "HEAD"]).stdout.strip()
     print("# Spike CSR map. Generated by scripts/spike_csr_probe.py; do not edit.")
-    print(f"# spike source commit: {commit}")
+    print(f"# spike source commit: {commit} (clean tree)")
+    print(f"# spike binary sha256: {spike_sha}")
     print(f"# spike flags: {' '.join(SPIKE_FLAGS)}")
     print(f"# {len(existing)} of 4096 CSR addresses exist; all others raise illegal instruction.")
     print("# first: value at the first read (before any trap; counters have advanced).")
     print("# -1 / 0: value read back after writing all-ones / zero. write: 'trap' if the")
     print("# write raised illegal instruction (the value was then left unchanged).")
+    print(f"# patterns: {' '.join(f'{p:08x}' for p in PATTERNS)} (seed {PATTERN_SEED})")
+    print("# bitwise: 'yes' if every pattern read back as (pattern & follow) | stuck_one,")
+    print("# where follow = bits set by -1 and clear after 0, stuck_one = bits set after")
+    print("# both; 'NO' otherwise (results listed below the table).")
     print()
-    print(f"{'addr':6} {'name':16} {'first':9} {'-1':9} {'0':9} write")
+    print(f"{'addr':6} {'name':16} {'first':9} {'-1':9} {'0':9} {'write':6} bitwise")
+    odd = []
     for a in existing:
         name = NAMES.get(a, "?")
+        ok = bitwise_ok(ones.get(a, "?"), zero.get(a, "?"), patterns.get(a, []))
+        if not ok:
+            odd.append(a)
         print(
             f"{a:#05x}  {name:16} {first.get(a, '?'):9} {ones.get(a, '?'):9} "
-            f"{zero.get(a, '?'):9} {'ok' if a in wrote else 'trap'}"
+            f"{zero.get(a, '?'):9} {'ok' if a in wrote else 'trap':6} {'yes' if ok else 'NO'}"
         )
+    if odd:
+        print()
+        print("# Pattern read-backs of CSRs that are not bitwise:")
+        for a in odd:
+            got = " ".join(patterns.get(a, []))
+            print(f"{a:#05x}  {NAMES.get(a, '?'):16} {got}")
     return 0
 
 
