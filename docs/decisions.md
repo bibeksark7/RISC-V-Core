@@ -240,9 +240,15 @@ trap handler address (spec section 10). With `NRET` > 1, valid channels are cont
 channel 0 in program order, a trap packet is the youngest valid channel, and a serializing
 instruction retires alone.
 
+CSR fields follow the pinned riscv-formal (spec section 10.2). Every packet reports each
+non-counter CSR's value before the instruction (`rmask` all ones), and the counters on packets
+that address them. `wmask` is set only by an explicit CSR write (with the unlegalized written
+value), by trap entry and by MRET. Counter increments are never reported as writes.
+
 **Alternatives.** Standard `rvfi_*` names on the core; an `ifdef` around the ports; reporting
 speculative packets with rollback; valid channels in any position, ordered only by
-`rvfi_order`.
+`rvfi_order`. For CSR writes: reporting the legalized value in `wdata`; reporting counter
+increments in `wmask`; reporting CSR values only on packets that access them.
 
 **Reason.** One naming rule for all core ports, and no conditional ports, keeps the interface
 stable across builds. Commit-only packets give co-simulation and formal the same view, in program
@@ -250,6 +256,15 @@ order. Setting `pc_wdata` to the handler address keeps `rvfi_intr` for interrupt
 what riscv-formal's PC checks expect. Contiguous, ordered channels let the harness step Spike
 channel by channel without sorting, and match riscv-formal's rule that the highest channel wins
 when two channels write the same register.
+
+The CSR rules are the ones riscv-formal checks. Its `csrw` check asserts that every bit an
+instruction sets or clears appears in the reported write, so a legalized `wdata` would fail it
+for any write to a read-only bit. Its CSR semantics state that counters increment between
+instructions, with `rdata` = `wdata` on packets that do not write them. Reporting every
+non-counter CSR on every packet costs nothing in the in-order core and little in the
+out-of-order core, where CSR state only changes at the ROB head. It lets co-simulation compare
+the legalized result of each write at the next packet and catch a wrong CSR value even when no
+instruction reads it.
 
 ---
 
@@ -371,9 +386,17 @@ software write to SSIP or STIP is then still checked against Spike.
 
 **Decision.** The riscv-formal checks configuration lists the CSRs on the core's RVFI port
 explicitly and does not use riscv-formal's `csr_spec` default set. The checks are `csrw` for each
-listed CSR, `csr_ill` on one unimplemented address per address block, `csrc_inc` on `mcycle` and
-`minstret`, `csrc_upcnt` on `mcycle`, `csrc_const` on `misa`, `csrc_zero` on the reserved
-`mstatus` bits and `csrc_any` on `mscratch` (spec section 12.1).
+listed CSR, `csr_ill` on one unimplemented address per address block, `csrc_inc` and `csrc_upcnt`
+on both `mcycle` and `minstret`, `csrc_const` on `misa`, `csrc_zero` on the reserved `mstatus`
+bits and `csrc_any` on `mscratch` (spec section 12.1).
+
+In the pinned source, `csrc_inc` checks that a later read of the low half is not smaller than an
+earlier read (or than the value written, if the earlier instruction wrote the counter).
+`csrc_upcnt` assumes the counter is never written and checks that a later read of the low half
+is strictly greater; it also applies to `minstret`, because the earlier reading instruction
+retires. Neither check reads the high half or sees a carry (`csrc_upcnt` assumes the low half
+stays below `0xF000_0000`), so the high halves are covered by `csrw` and by co-simulation and
+the self-checking counter programs.
 
 **Alternatives.** The `csr_spec` default set, which requires RVFI CSR fields for all 29
 `mhpmcounter` and `mhpmevent` registers and the identification CSRs; `csr_ill` on all unimplemented

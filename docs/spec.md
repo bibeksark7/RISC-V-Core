@@ -525,8 +525,8 @@ measured against Spike in the matching configuration.
 
 ### 10.1 Signals
 
-The core drives the RISC-V Formal Interface (RVFI) as defined by riscv-formal (`docs/rvfi.rst` in
-the pinned submodule). Inside the core the ports carry the project's `o_` prefix
+The core drives the RISC-V Formal Interface (RVFI) as defined by riscv-formal
+(`docs/source/rvfi.rst` and `docs/source/csrs.rst` in the pinned submodule). Inside the core the ports carry the project's `o_` prefix
 (`o_rvfi_valid`, ...). The riscv-formal wrapper and the harness connect them to the standard
 names. `NRET` channels are packed side by side; channel 0 is the oldest instruction in a cycle.
 
@@ -557,8 +557,38 @@ names. `NRET` channels are packed side by side; channel 0 is the oldest instruct
   address of the lowest byte accessed and the masks start at bit 0.
 - **Trap packets:** a trapping instruction is reported with `rvfi_trap` = 1, `rd_addr` = 0, no
   memory masks, and `rvfi_pc_wdata` = the trap handler address. It has an order index but does
-  not increment `minstret`. Its CSR fields show the trap entry writes (`mcause`, `mepc`, `mtval`,
-  `mstatus`), which co-simulation compares.
+  not increment `minstret`. Its CSR fields show the trap entry writes (CSR rule W2 below). An
+  instruction access fault reports `rvfi_insn` = 0, because no instruction was fetched.
+- **CSR fields.** These rules follow the pinned riscv-formal: the `csrw` check
+  (`checks/rvfi_csrw_check.sv`) and the counter semantics in `docs/source/csrs.rst`. Co-simulation
+  (section 11.2) compares exactly the fields they define.
+  - *R1, read side.* On every packet, every CSR on the port except the two counters reports
+    `rmask` = all ones and `rdata` = its value before the instruction. `misa` is needed on every
+    packet: riscv-formal's `insn` check requires the `misa` bits an instruction depends on (bit 2,
+    which sets the branch target alignment, for every branch and jump).
+  - *R2, counters.* `mcycle` and `minstret` report `rmask` = all 64 bits and `rdata` = the full
+    64-bit value before the instruction on every packet of a CSR instruction that addresses the
+    counter's low or high half, and `rmask` = 0 on all other packets. The value before the
+    instruction is what the instruction reads.
+  - For a CSR instruction with `rd` ≠ `x0`, the addressed 32 bits of `rdata` equal `rd_wdata`.
+  - *W1, explicit CSR write.* CSRRW and CSRRWI always write; CSRRS, CSRRC, CSRRSI and CSRRCI
+    write when their `rs1` field is nonzero. The written CSR reports `wmask` = all ones over the
+    addressed 32 bits (bits 31:0 of a counter for `mcycle` or `minstret`, bits 63:32 for
+    `mcycleh` or `minstreth`, the other half 0) and `wdata` = the value the instruction writes,
+    **before legalization**: the operand for CSRRW(I), `rdata | operand` for CSRRS(I),
+    `rdata & ~operand` for CSRRC(I). The legalized value (read-only bits, WARL fields) is what
+    later reads return, and it appears as `rdata` on the next packet (rule R1). riscv-formal
+    requires the unlegalized value: its `csrw` check asserts that every bit the instruction sets
+    or clears appears set or cleared in the reported write, including bits the CSR cannot hold.
+  - *W2, trap entry and MRET.* Trap entry reports `mepc`, `mcause`, `mtval` and `mstatus` with
+    `wmask` = all ones and `wdata` = the value after trap entry. MRET reports `mstatus` the same
+    way. These values come from the hardware and are already legal.
+  - *W3, nothing else.* Counter increments are never reported as writes: a packet that does not
+    write a counter explicitly has `wmask` = 0 for it, and `wdata` = `rdata` where `rmask` is set.
+    Counters increment between instructions. A CSR instruction that traps reports only the trap
+    entry writes (W2).
+  - *M4.* Where the trap entry writes of an interrupt are reported (the interrupted instruction
+    has no packet) is decided in Phase 10 (section 13).
 - **Interrupts (M4):** the interrupted instruction is not reported. The first handler instruction
   has `rvfi_intr` = 1.
 - **No rollback:** packets are only produced at commit, so `RISCV_FORMAL_ROLLBACK` is not used.
@@ -594,12 +624,23 @@ only cases where Spike's state is overridden.
 ### 11.2 Per-packet comparison
 
 Packets are processed in `rvfi_order` order, which within a cycle is channel 0 first (section
-10.2). For every packet, after stepping Spike once:
+10.2). For every packet the harness records Spike's CSR values, applies any sync rule that acts
+before the step (S1), steps Spike once, applies the rules that act after the step (S2 to S6),
+and then compares:
 - PC (`pc_rdata`), instruction word, next PC (`pc_wdata`);
-- trap flag and, on a trap, `mcause`, `mepc`, `mtval` and `mstatus` after trap entry;
+- trap flag;
 - destination register number and value;
 - memory access: address, read/write masks, write data (and read data outside synced regions);
-- every CSR on the RVFI CSR port that the packet writes, after the write.
+- the RVFI CSR fields, by the rules in section 10.2:
+  - R1 and R2: `rdata` of every CSR whose `rmask` is set, against Spike's value before the
+    step. This is where the legalized result of an explicit write is compared: it is the next
+    packet's `rdata`.
+  - W1: for an explicit CSR write, `wmask` covers exactly the addressed 32 bits, and `wdata` equals
+    the unlegalized value computed from Spike's state before the step (the CSR value and the
+    source register or immediate).
+  - W2: on a trap or MRET, `wdata` of `mepc`, `mcause`, `mtval` and `mstatus` against Spike's
+    values after the step.
+  - W3: `wmask` is 0 for every other CSR and packet.
 
 The first difference stops the run. The harness prints both traces for the last 32 packets and
 the mismatching fields.
@@ -618,7 +659,7 @@ per rule, so a synced instruction is never silent.
 | S3 | read of `marchid` | copy the core's `rd` value (Spike reports its own architecture ID, 5) |
 | S4 | load from a synced region: I/O regions (section 2) and the HTIF words (section 6) | Spike's load returns the core's `rvfi_mem_rdata` through a device model, so sign extension and `rd` are computed by Spike. Stores to these regions are compared, not applied. |
 | S5 | M1 to M3: read of `mip` while Spike has a CLINT the core lacks (fallback only). M4: every read of `mip` or `sip` | M1 to M3: copy the core's `rd` value. M4: copy only the pending bits driven by devices (MSIP, MTIP, MEIP and the PLIC's part of SEIP) from the core's `rd` value; the bits software can write (SSIP, STIP, the software part of SEIP) come from Spike's own state and are compared |
-| S6 | any CSR write to `misa` | after the step, restore Spike's `misa` to the core's value (Spike lets software clear the M bit; the core's `misa` is read-only) |
+| S6 | any CSR write to `misa` | after the step and before the comparison, restore Spike's `misa` to the core's value (Spike lets software clear the M bit; the core's `misa` is read-only). The write itself is still compared (rule W1: the unlegalized value is the same on both) |
 | S7 | M4: SC whose result differs because the core dropped its reservation | clear Spike's reservation before stepping, so its SC fails the same way |
 | S8 | M4: interrupt taken (`rvfi_intr` = 1) | raise the same interrupt in Spike at the same instruction boundary, then compare `mcause` and `mepc`. Spike's own interrupt sources are disabled, so Spike never takes an interrupt by itself. |
 
@@ -651,11 +692,16 @@ input sequences up to the configured depth.
 | CSR list | given explicitly in the `[csrs]` section of the checks configuration: the CSRs on the RVFI port (section 10.1). riscv-formal's `csr_spec` default set is not used, because it expects RVFI CSR fields for every `mhpmcounter`, `mhpmevent` and identification CSR, which the CSR sweep (verification plan CSR-1) covers in co-simulation instead |
 | `csrw` | every listed CSR: the RVFI CSR fields agree with the instruction's effect |
 | `csr_ill` | the `[illegal_csrs]` section: one unimplemented address from each address block (PMP, supervisor, user counters, custom ranges and the others), read and write, and the read-only identification CSRs, write only. The sweep of all 4096 addresses is done in co-simulation (verification plan CSR-1) |
-| `csrc_inc` | `mcycle`, `minstret`: a read never returns less than the previous read, unless the counter was written |
-| `csrc_upcnt` | `mcycle`: strictly increases between reads when it is not written |
+| `csrc_inc` | `mcycle`, `minstret`: a later read of the low half is not smaller than an earlier read, or, if the earlier instruction also wrote the counter, not smaller than the value written (`checks/rvfi_csrc_inc_check.sv`). The check assumes every CSR write in the trace also reads (`rd` ≠ `x0`) and that the written value has bit 31 clear |
+| `csrc_upcnt` | `mcycle`, `minstret`: in a trace where the counter is never written, a later read of the low half is strictly greater than an earlier one (`checks/rvfi_csrc_upcnt_check.sv`). This holds for `minstret` as well, because the earlier reading instruction itself retires. The check assumes the earlier read is below `0xF000_0000`, so it never sees the low half wrap |
 | `csrc_const` | `misa` = `0x4000_1100` |
 | `csrc_zero` | reserved bits of `mstatus` |
 | `csrc_any` | `mscratch` |
+
+Both counter checks read only the low halves (`mcycle`, `minstret`), compare only 32 bits, and
+never see a carry. The high halves and the carry between halves are covered by `csrw` (rules W1
+and W3 in section 10.2), by co-simulation (rule S1 and the `minstret` comparison) and by the
+self-checking counter programs (verification plan CNT-1, CNT-2).
 
 Depth targets are set per core in Phase 3 (in-order) and Phase 5 (out-of-order) from the cover
 traces: each check's depth must reach at least the latency of the longest path from fetch to
