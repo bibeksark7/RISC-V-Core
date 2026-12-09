@@ -291,9 +291,9 @@ host avoids servicing the same command twice.
 ## D-017: Co-simulation sync rules are a closed, logged list
 
 **Decision.** Spike's state is overridden only by rules S1 to S8 (spec section 11.3). Every
-override is logged with its rule, and the run summary counts them. Spike runs with the core's
-memory map and without devices the core lacks, and starts from the core's reset state with its
-boot ROM skipped.
+override is logged with its rule, and the run summary counts them. Spike runs with exactly the
+core's RAM, without a device tree (so without boot ROM, CLINT, PLIC or UART) and without a debug
+module, and starts from the core's reset state at `RESET_PC`.
 
 Rule S1 sets Spike's `mcycle` to the core's value *before* the step, taken from the RVFI
 `mcycle` field, instead of copying the result register after it. Rule S2 copies the result
@@ -310,8 +310,13 @@ Spike computes the read value, the new value and the written value from the same
 point as the core, so all of them are still compared. Copying `rd` after the step would leave
 the written value unchecked. The custom counters are not on the RVFI port and read zero on
 Spike, so co-simulation has nothing to compare their writes against; directed self-checking
-programs cover them. Removing Spike's CLINT (with rule S5 as a
-logged fallback) avoids syncing `mip` on every read.
+programs cover them.
+
+Removing Spike's devices keeps `mip` at 0 on both sides, so M1 to M3 need no `mip` sync at all
+(if the CLINT cannot be removed, setting its `mtimecmp` to all ones has the same effect).
+Removing the boot ROM and debug module makes their address ranges fault on Spike as they do on
+the core, so random programs and the PMA tests need no excluded ranges. Sizing Spike's RAM to the
+core's does the same for addresses past the end of RAM.
 
 ---
 
@@ -380,12 +385,19 @@ same logic. Co-simulation and the block-level proofs cover the default sizes.
 
 ---
 
-## D-022: Interrupt-pending bits in co-simulation (M4)
+## D-022: Interrupt-pending bits in co-simulation (M4, preliminary)
+
+**Status.** Preliminary: the M4 interrupt design is completed in Phase 10, and this record is
+revised then.
 
 **Decision.** Spike runs without interrupt sources of its own. In M4, every read of `mip` or `sip`
-takes the device-driven pending bits (MSIP, MTIP, MEIP and the PLIC's part of SEIP) from the
-core, and compares the bits that software can write (rule S5, spec section 11.3). Interrupts are
-injected into Spike only when the core takes one (rule S8).
+takes the device-driven pending bits MSIP, MTIP and MEIP from the core's `rd` value, and
+compares the bits that software can write (rule S5, spec section 11.3). The copied bits go into
+Spike's `rd` only, never into its `mip` state, so Spike never sees a pending interrupt by
+itself. The PLIC's part of SEIP cannot be taken from `rd`: the value read is the OR of the
+software-writable SEIP bit and the PLIC's line, so `rd` does not show which one is set. Phase 10
+takes the line from a separate harness signal. Interrupts are injected into Spike only when the
+core takes one (rule S8).
 
 **Alternatives.** Copying the core's interrupt lines into Spike's `mip` on every step; copying
 the whole `mip` value on every read.

@@ -190,7 +190,7 @@ CSR-1).
 | `0x341` | `mepc` | 0 | `0xFFFF_FFFC` | | compare |
 | `0x342` | `mcause` | 0 | all | all 32 bits stored | compare |
 | `0x343` | `mtval` | 0 | all | | compare |
-| `0x344` | `mip` | 0 | none | read-only zero in M1 to M3 (no interrupt sources). Spike's default platform reads `0x80` (MTIP from its CLINT); section 11.1 removes that CLINT | compare (rule S5 only if Spike keeps its CLINT) |
+| `0x344` | `mip` | 0 | none | read-only zero in M1 to M3 (no interrupt sources). Spike's default platform reads `0x80` (MTIP from its CLINT); co-simulation runs Spike without it (section 11.1) | compare |
 | `0x7A0`-`0x7A3` | `tselect`, `tdata1`-`3` | 0 | none | no triggers: read-only zero, writes ignored | compare |
 | `0x7A4` | `tinfo` | 0 | none | read-only zero | compare |
 | `0x7A8` | `mcontext` | 0 | `0x0000_003F` | storage only, no function | compare |
@@ -617,11 +617,24 @@ only cases where Spike's state is overridden.
 
 - ISA `rv32im_zicsr_zifencei`, privilege `m`, 0 PMP regions, 0 triggers, WFI as no-op (M1 to
   M3): the flags used for `reports/spike_csr_map.txt`.
-- Memory regions identical to the core's PMA table. No device that the core lacks: in M1 to M3
-  Spike runs with a device tree that has no CLINT, PLIC or UART, so its `mip` stays zero. If the
-  pinned Spike cannot run without a CLINT, rule S5 applies instead (logged).
+- **No platform devices.** Spike is built without a device tree (`--disable-dtb`; `dtb_enabled`
+  = false when the harness constructs it) and without a debug module (`--no-dm`; no debug module
+  configuration). It then has no boot ROM at `0x1000`, no debug module at `0x0`, and no CLINT,
+  PLIC or UART, so its `mip` reads 0 like the core's, and accesses to those ranges fault on both.
+  The pinned Spike provides both options; verification plan INF-7 checks the result in the
+  harness.
+  - Fallback if the harness cannot remove the CLINT: at the start of the run the harness sets
+    the CLINT's `mtimecmp` to all ones, so MTIP stays clear and `mip` still reads 0 (INF-7
+    checks it). No sync rule is needed for `mip` in M1 to M3 in either case.
+  - Fallback if the boot ROM or the debug module cannot be unmapped: their address ranges are
+    excluded from random program generation and from MEM-3 (Spike would not fault there while
+    the core does), and the exclusion is recorded as a gap in the verification plan.
+- **Memory.** Spike's RAM is exactly the core's RAM region: `-m0x80000000:<RAM_BYTES>` on the
+  command line, `cfg_t::mem_layout` in the harness. Spike's default of 2 GiB would let an access
+  past the end of the core's RAM succeed on Spike while it faults on the core.
 - Start state copies the core's reset state: PC = `RESET_PC`, all registers 0, CSR reset values
-  from section 4. Spike's boot ROM is skipped (it would otherwise set `a0` and `a1`).
+  from section 4. With no boot ROM, Spike starts directly at `RESET_PC` (its boot ROM would
+  otherwise run first and set `a0` and `a1`).
 - The program is loaded into both memories from the same ELF.
 
 ### 11.2 Per-packet comparison
@@ -661,7 +674,7 @@ per rule, so a synced instruction is never silent.
 | S2 | read of an implemented `mhpmcounterN`(`h`) or `mhpmeventN` | copy the core's `rd` value into Spike's `rd`. Writes to these registers are not compared: they are not on the RVFI port (section 10.1), and Spike's copies read zero. Self-checking programs check them (verification plan CNT-3) |
 | S3 | read of `marchid` | copy the core's `rd` value (Spike reports its own architecture ID, 5) |
 | S4 | load from a synced region: I/O regions (section 2) and the HTIF words (section 6) | Spike's load returns the core's `rvfi_mem_rdata` through a device model, so sign extension and `rd` are computed by Spike. Stores to these regions are compared, not applied. |
-| S5 | M1 to M3: read of `mip` while Spike has a CLINT the core lacks (fallback only). M4: every read of `mip` or `sip` | M1 to M3: copy the core's `rd` value. M4: copy only the pending bits driven by devices (MSIP, MTIP, MEIP and the PLIC's part of SEIP) from the core's `rd` value; the bits software can write (SSIP, STIP, the software part of SEIP) come from Spike's own state and are compared |
+| S5 | M4 only (preliminary, D-022): every read of `mip` or `sip` | copy the device-driven pending bits MSIP, MTIP and MEIP from the core's `rd` value into **Spike's `rd` only**, never into Spike's `mip` state, so Spike never sees a pending interrupt of its own (interrupts reach Spike only through S8). The bits software can write (SSIP, STIP) come from Spike and are compared. SEIP cannot be taken from `rd`: the value read is the OR of the software-writable SEIP bit and the PLIC's line, so `rd` does not show which one is set. Phase 10 takes the PLIC's line from a separate harness signal. In M1 to M3 `mip` reads 0 on both and is compared (section 11.1) |
 | S6 | any CSR write to `misa` | after the step and before the comparison, restore Spike's `misa` to the core's value (Spike lets software clear the M bit; the core's `misa` is read-only). The write itself is still compared (rule W1: the unlegalized value is the same on both) |
 | S7 | M4: SC whose result differs because the core dropped its reservation | clear Spike's reservation before stepping, so its SC fails the same way |
 | S8 | M4: interrupt taken (`rvfi_intr` = 1) | raise the same interrupt in Spike at the same instruction boundary, then compare `mcause` and `mepc`. Spike's own interrupt sources are disabled, so Spike never takes an interrupt by itself. |
@@ -744,9 +757,10 @@ reduced sizes:
 | Exact multiply/divide latencies | Phase 2 |
 | riscv-formal depths per check | Phases 3 and 5 |
 | M2 performance counter events | Phase 5 |
-| Whether Spike can run without a CLINT (otherwise rule S5) | Phase 1, harness batch |
+| Spike constructed by the harness without a device tree, boot ROM, debug module and CLINT (otherwise the fallbacks in section 11.1, with any excluded range recorded as a gap) | Phase 1, batch 2b (INF-7) |
 | How the harness maps the HTIF words in Spike for rule S4 (they lie inside RAM, so Spike's RAM is split around them) | Phase 1, harness batch |
 | Predictor placement and timing | Phase 8 |
 | HTIF visibility with caches; store bus errors in hardware | Phase 9 |
 | M4 CSR set, interrupt delivery details, reservation-loss events | Phase 10 |
 | M4: the `time` CSR and how its reads are synced; whether Spike takes an interrupt from a software-written pending bit at the same boundary as the core | Phase 10 |
+| M4: the harness signal that gives the PLIC's part of SEIP for rule S5; where the trap entry writes of an interrupt appear on RVFI | Phase 10 |
