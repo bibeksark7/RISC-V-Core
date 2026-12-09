@@ -102,6 +102,7 @@ pointers, handshakes) are added with each block and listed in its unit-test row.
 | SVA-1 | Interrupt inputs stay 0 before M4 | 3.2 | no failure in any run; fires on a test that drives a line | 2 | planned |
 | SVA-2 | RVFI channel rules: valid channels contiguous from channel 0, `rvfi_order` increases by one across channels and cycles, a trap packet is the youngest valid channel, a serializing instruction retires alone | 10.2 | no failure in any run; each part fires on a stub that breaks it | 1 (stub), 2, 6 | planned |
 | SVA-3 | Disabled RVFI port is constant zero | 10.2 | holds in an `RVFI_EN` = 0 build | 2 | planned |
+| SVA-4 | A discarded memory response (fetch response after a redirect, load response after a squash) changes no state: no register write, no wakeup, no fetch-queue entry, no RVFI packet | 3.3 | no failure in any run; fires on mutant MUT-13 | 2 (fetch), 5 (load) | planned |
 
 ### 3.7 In-order pipeline (spec 7)
 
@@ -123,7 +124,7 @@ pointers, handshakes) are added with each block and listed in its unit-test row.
 | ID | Feature | Method | Pass criterion / coverage | Phase | Status |
 |---|---|---|---|---|---|
 | OOO-1 | Free list | cocotb unit test with a Python model; SBY invariants (spec 12.3) | model match; proofs pass | 5 | planned |
-| OOO-2 | RAT and checkpoints | unit test; SBY restore property | model match; proof passes | 5 | planned |
+| OOO-2 | RAT and checkpoints | unit test; SBY restore property; checkpoint content after the branch's own rename (JALR with `rd`, branch in slot 0 and in slot 1 of a group) | model match; proof passes | 5 | planned |
 | OOO-3 | ROB | unit test; SBY in-order commit and occupancy | model match; proofs pass | 5 | planned |
 | OOO-4 | Issue queues, wakeup/select | unit test with random readiness; SBY never-select-not-ready; back-to-back ALU coverage | model match; proof passes; back-to-back bin covered | 5 | planned |
 | OOO-5 | Mispredict recovery | random branch-heavy programs; mispredict with every queue full | co-simulation passes; full-queue x mispredict bins covered | 5 | planned |
@@ -133,6 +134,8 @@ pointers, handshakes) are added with each block and listed in its unit-test row.
 | OOO-9 | Store-to-load forwarding | memory-aliasing random profile; directed full, partial and no-overlap cases for each size | each case covered and correct | 7 | planned |
 | OOO-10 | Disambiguation | loads behind stores with unknown addresses | loads wait; correct results | 7 | planned |
 | OOO-11 | I/O accesses at head | synced-region loads behind speculative work | executed only at the head (assertion) | 7 | planned |
+| OOO-12 | JAL at decode | directed and random programs with calls and jumps, aligned and misaligned targets | co-simulation passes; an assertion checks that JAL never allocates a checkpoint or a branch-queue entry | 5 | planned |
+| OOO-13 | Two branches in one rename group | random branch-heavy programs; directed pairs of conditional branches and JALRs in one fetch block | the group is split (coverage bin); co-simulation passes | 6 | planned |
 
 ### 3.9 Formal (spec 12)
 
@@ -167,6 +170,8 @@ pointers, handshakes) are added with each block and listed in its unit-test row.
 | MUT-9 | commit out of order | OOO-3, FORM-2 | 5 | planned |
 | MUT-10 | forwarding from the wrong store | OOO-9 | 7 | planned |
 | MUT-11 | load passes an older store with an unknown address | OOO-10 | 7 | planned |
+| MUT-12 | checkpoint taken before the branch's own rename, so it misses a JALR's `rd` mapping | OOO-2, OOO-5, FORM-3 | 5 | planned |
+| MUT-13 | discard of a stale memory response removed (fetch after a redirect, load after a squash) | SVA-4, MEM-2 co-simulation | 2 (fetch), 5 (load) | planned |
 
 More mutants are added with each block. A surviving mutant is a test gap and is either fixed by
 a new test or recorded here as a gap with its reason.
@@ -184,8 +189,8 @@ of the bins below unless a bin is shown to be unreachable, which is recorded wit
 | Control flow | taken and not-taken for each branch type; JAL, JALR; misaligned target |
 | Counters | carry from `mcycle` into `mcycleh`; carry from `minstret` into `minstreth`; a high-low-high read that sees the high word change and repeats |
 | Traps | each cause; trap with an older instruction in each later stage; trap during a memory stall; out-of-order: exception at the ROB head with each queue full and during mispredict recovery |
-| Memory | each size and alignment; back-pressure on each port; PMA boundary |
-| Out-of-order | each queue full; ROB full; free list empty; checkpoints exhausted; mispredict, exception flush and serializing flush with each of these; wakeup from each producer (ALU 0, ALU 1, branch, mul/div, load) to each issue queue; back-to-back ALU wakeup; intra-group dependence (2-wide) |
+| Memory | each size and alignment; back-pressure on each port; PMA boundary; a fetch response arriving after a redirect, for each number of requests outstanding at the redirect (1 to `IMEM_MAX_OUTSTANDING`); a load response arriving after a squash, for each number outstanding (1 to `DMEM_MAX_OUTSTANDING`; out-of-order core only, because the in-order core never squashes a load after its request, which is recorded as unreachable there) |
+| Out-of-order | each queue full; ROB full; free list empty; checkpoints exhausted; mispredict, exception flush and serializing flush with each of these; wakeup from each producer (ALU 0, ALU 1, branch, mul/div, load) to each issue queue; back-to-back ALU wakeup; intra-group dependence (2-wide); two branches in one rename group (group split) |
 | LSU | forwarding full, partial, none, per size; load waiting on an unknown store address; store queue full at commit |
 | Caches (M3) | hit, miss, evict clean, evict dirty, for loads, stores and fetches |
 

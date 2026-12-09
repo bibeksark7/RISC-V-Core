@@ -159,7 +159,9 @@ Both ports use the same rules:
   never has more than `*_MAX_OUTSTANDING` requests in flight, so it always has room for the
   responses.
 - After a flush the core still receives the responses for requests already issued and discards
-  them.
+  them: a fetch response for a block requested before a redirect, and a load response for a load
+  squashed after its request. A discarded response never changes state: no register write, no
+  wakeup, no fetch-queue entry and no RVFI packet (assertion SVA-4 in the verification plan).
 - The instruction and data ports may be connected to the same memory. Ordering between a store
   on the data port and a later fetch is only guaranteed after FENCE.I (sections 7.6 and 8.7).
 - From M3 on, L1 caches sit between these ports and AXI4. The core-side protocol does not
@@ -370,7 +372,7 @@ instruction, so later fetches see earlier stores.
 | `ROB_ENTRIES` | 64 | 8 |
 | `BR_CHECKPOINTS` | 4 | 2 |
 | `IQ_ALU_DEPTH`, `IQ_BR_DEPTH`, `IQ_MD_DEPTH`, `IQ_MEM_DEPTH` | 16, 8, 4, 8 | 2 each |
-| `NUM_ALU` | 2 | 1 |
+| `NUM_ALU` | 2 | 2 |
 | `LQ_ENTRIES`, `SQ_ENTRIES` | 16, 16 | 2, 2 |
 
 ### 8.2 Overview
@@ -403,7 +405,13 @@ flowchart LR
 
 - **Fetch** requests one aligned block of `FETCH_WIDTH` instructions per cycle. Instructions
   before the PC in the block are dropped. Until M3 the next block is the sequential one (static
-  not-taken); redirects come from the branch unit and from commit.
+  not-taken); redirects come from decode (JAL), from the branch unit and from commit.
+- **JAL** is resolved at decode. Its target (PC + immediate) is known from the instruction alone,
+  so decode redirects fetch to it and drops the younger instructions already fetched. JAL cannot
+  mispredict after that, so it takes **no checkpoint and no branch-unit slot**. With `rd` ≠ `x0`
+  it is dispatched to the ALU queue as an operation that writes PC+4 and has no register
+  sources; with `rd` = `x0` it is complete at dispatch. A JAL whose target is not 4-byte aligned
+  does not redirect: it is marked with exception cause 0 and traps when it reaches the ROB head.
 - **Rename** maps up to `RENAME_WIDTH` instructions per cycle. Within a group, a later
   instruction's source that names an earlier instruction's destination takes that instruction's
   new physical register (intra-group bypass). Destination `x0` is never renamed.
@@ -413,10 +421,22 @@ flowchart LR
   returns the *previous* mapping of each committed destination. At reset, `x1`-`x31` map to
   physical registers 1 to 31, `x0` maps to physical 0 (hardwired zero, never freed), and the free
   list holds the rest.
-- **Branch checkpoints:** each in-flight branch or JALR saves the speculative RAT and the free
-  list head pointer. Dispatch stalls when all `BR_CHECKPOINTS` are in use. On a mispredict, both
-  are restored in one cycle and the younger instructions are squashed. Registers allocated after
-  the branch return to the free list because the head pointer moves back.
+- **Branch checkpoints:** each in-flight conditional branch or JALR (not JAL) saves the
+  speculative RAT and the free list head pointer **as they are after the branch's own rename**.
+  The checkpoint therefore includes a JALR's own `rd` mapping and register allocation. In a
+  2-wide group, a branch in slot 1 saves the state after both slots; a branch in slot 0 saves
+  the state after slot 0 only, which is the RAT before the group with slot 0's update applied,
+  and the head pointer advanced by slot 0's allocation only. Dispatch stalls when all
+  `BR_CHECKPOINTS` are in use. On a mispredict, both are restored in one cycle and the younger
+  instructions are squashed. The branch itself is older than the mispredict point and stays in
+  flight with its mapping intact; registers allocated by younger instructions return to the free
+  list because the head pointer moves back.
+- **One checkpoint per rename group:** if a rename group holds two conditional branches or
+  JALRs, the group is split: the instructions up to and including the first one rename in this
+  cycle, and the second one starts the next group. The RAT then needs one checkpoint write port,
+  the branch queue one dispatch port, and the slot-0 intermediate state is needed for one slot
+  only. Two such branches in the same aligned fetch block are uncommon, so the cost is small;
+  Phase 6 measures it.
 - **Exceptions and other commit-time flushes** copy the committed RAT into the speculative RAT
   and set the free list head to its committed position.
 
@@ -727,7 +747,10 @@ retirement, plus margin. The chosen depths and solver run times go in the formal
 
 The full out-of-order core is too large for bounded checks at a useful depth. riscv-formal runs on
 the same RTL with the reduced parameters in section 8.1 (ROB 8, 40 physical registers,
-2-entry queues, 2 checkpoints). Every structure keeps the same logic. Only its size changes, and
+2-entry queues, 2 checkpoints). `NUM_ALU` stays 2, as in the default configuration, so the
+two-unit select logic and the wakeup paths between the two ALUs are proved as they are built. If
+the proofs become too slow with two ALUs, that is recorded as a gap in the verification plan at
+that point. Every structure keeps the same logic. Only its size changes, and
 each size stays large enough to exercise full, empty, wrap-around and checkpoint-exhaustion
 cases. Cover properties show that these cases are reached within the check depth: ROB full, ROB
 pointer wrap-around, each issue queue full, load and store queue full, free list empty, and all
@@ -745,7 +768,8 @@ reduced sizes:
 - The ROB commits in order, never commits an incomplete entry, and its occupancy count matches its
   pointers.
 - An issue queue never selects an entry with an operand that is not ready.
-- A checkpoint restore returns the RAT and free list to exactly the state saved at the branch.
+- A checkpoint restore returns the RAT and free list to exactly the state after the branch's own
+  rename (section 8.3), in either slot of a group.
 - The store queue writes memory in program order and only for committed stores.
 
 ---

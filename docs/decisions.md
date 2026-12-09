@@ -322,19 +322,34 @@ core's does the same for addresses past the end of RAM.
 
 ## D-018: Branch recovery with RAT checkpoints; commit-time recovery from the committed RAT
 
-**Decision.** Each in-flight branch saves the speculative RAT and the free list head pointer
-(`BR_CHECKPOINTS` = 4). A mispredict restores both in one cycle. Exceptions and other commit-time
-flushes copy the committed RAT and the committed free list head. The free list is a circular
-buffer, and commit returns each instruction's previous mapping.
+**Decision.** Each in-flight conditional branch and JALR saves the speculative RAT and the free
+list head pointer (`BR_CHECKPOINTS` = 4) as they are after the branch's own rename, including a
+JALR's `rd` mapping and, in a 2-wide group, only the instructions up to and including the
+branch. A mispredict restores both in one cycle. JAL is redirected at decode and takes no
+checkpoint and no branch-unit slot. A rename group with two checkpointing instructions is split
+so that each group has at most one. Exceptions and other commit-time flushes copy the committed
+RAT and the committed free list head. The free list is a circular buffer, and commit returns
+each instruction's previous mapping.
 
 **Alternatives.** Walking the ROB backwards to undo mappings (no checkpoint storage, but recovery
 takes cycles proportional to the number of squashed instructions); a free bit-vector with
-per-branch copies.
+per-branch copies. Checkpointing the state before the branch's rename; resolving JAL in the
+branch unit with a checkpoint like other branches; two checkpoint write ports so two branches
+can rename in one group.
 
 **Reason.** Mispredicts are frequent, so one-cycle recovery matters for IPC, and four 32-entry
 6-bit RAT copies are small. With a circular free list, restoring the head pointer frees every
 register allocated after the branch without tracking them one by one. Recovery from the
 committed RAT is simple and exact for the rarer commit-time flushes.
+
+The branch survives its own mispredict and later commits, so the restored state must contain its
+own effects: a checkpoint taken before a JALR's rename would drop its `rd` mapping and hand its
+destination register back to the free list while it is still in use. JAL's target needs no
+register, so resolving it at decode saves a checkpoint, a branch-queue entry and a branch-unit
+cycle for every call and unconditional jump, and costs only a short decode redirect. Allowing one
+checkpoint per group keeps a single checkpoint write port and a single slot-0 intermediate RAT
+state; groups with two branches are rare enough that splitting them costs little, and Phase 6
+measures how often it happens.
 
 ---
 
@@ -372,7 +387,9 @@ requirement. Executing atomics at the head with the store queue drained makes or
 ## D-021: riscv-formal on a reduced out-of-order configuration
 
 **Decision.** riscv-formal runs on the out-of-order RTL with reduced sizes (ROB 8, 40 physical
-registers, 2-entry queues, 2 checkpoints) and alternative arithmetic for multiply/divide.
+registers, 2-entry queues, 2 checkpoints) and alternative arithmetic for multiply/divide. The
+number of ALUs stays at the default of 2, because it changes the select and wakeup logic, not
+only a size; if that makes the proofs too slow, it is recorded as a gap.
 Block-level SymbiYosys properties cover the default sizes as well (spec section 12).
 
 **Alternatives.** Running riscv-formal on the default configuration at a shallow depth; formal on
