@@ -166,7 +166,8 @@ top-levels translate addresses outside the core, so the core always sees one map
 
 **Decision.** The core checks fetch and data addresses against a static region table before
 issuing them, and raises access faults from that check. A bus error response is never expected
-for an access that passed the check (spec section 2).
+for an access that passed the check (spec section 2). Region bases and sizes are multiples of the
+fetch block (and, from M3, of the cache line), so one check covers a whole block or line.
 
 **Alternatives.** Raising access faults from the memory's error response.
 
@@ -275,9 +276,10 @@ instruction reads it.
 ## D-016: HTIF serviced on the data-memory interface; HTIF words synced in co-simulation
 
 **Decision.** The harness acts on writes to the low word of `tohost` seen on the data port,
-supports exit and the `write` syscall, and treats any other command as fatal. In co-simulation
-the `tohost` and `fromhost` words are a synced region (rule S4), and Spike's own HTIF is not used
-(spec section 6).
+supports exit and the `write` syscall, and treats any other command as fatal. It reads the high
+word of `tohost` when the low-word write is performed, and relies on stores reaching the data
+port only after they commit. In co-simulation the `tohost` and `fromhost` words are a synced
+region (rule S4), and Spike's own HTIF is not used (spec section 6).
 
 **Alternatives.** Servicing HTIF from RVFI retirement; letting Spike's HTIF run alongside.
 

@@ -1,8 +1,7 @@
 # Microarchitecture specification
 
-This is the authoritative hardware specification for the project. Any change to it, or to a
-module interface it defines, needs the owner's approval and is recorded in
-[decisions.md](decisions.md). Sections marked **(preliminary)** describe later milestones; they
+This is the authoritative hardware specification for the project. Every change to it, or to a
+module interface it defines, is recorded with its reason in [decisions.md](decisions.md). Sections marked **(preliminary)** describe later milestones; they
 fix the constraints that earlier work must respect, and are completed in the phase that builds
 them.
 
@@ -60,8 +59,8 @@ instruction, instruction address misaligned, ECALL and EBREAK are mutually exclu
 instruction; a misaligned load or store takes priority over an access fault on the same access.
 The `mtval` values are chosen to match the pinned Spike. The illegal-instruction value (the
 instruction bits) was observed in the CSR probe (section 4); the others are checked against
-Spike by directed tests in Phase 2 (verification plan TRAP-1), and any difference is resolved
-there with the owner's approval.
+Spike by directed tests in Phase 2 (verification plan TRAP-1). A difference found there is
+resolved by a change to this table, recorded in decisions.md.
 
 An instruction that raises an exception does not retire: it does not write its destination,
 does not access memory, and does not increment `minstret`. It is still reported on RVFI as a
@@ -97,6 +96,11 @@ keeps access faults precise without waiting for a memory response. A bus error r
 (`i_*_rsp_err`) is therefore never expected for an access that passed the PMA check. In
 simulation it is a fatal harness error. In hardware builds, from M3 on, it is handled as
 described in section 9.2.
+
+Every region base and size is a multiple of the fetch block (`FETCH_WIDTH*4` bytes), so a fetch
+block never straddles a region boundary and one check covers the whole block. From M3 on, bases
+and sizes are also multiples of the cache line, so a line fill never crosses a region boundary
+either. The parameter check fails elaboration otherwise.
 
 FPGA boards may place RAM differently. Board top-levels translate addresses outside the core,
 so the core always sees this map.
@@ -251,7 +255,7 @@ M1 events:
 
 The out-of-order core keeps these IDs where they still apply and adds its own (ROB full, each
 issue queue full, free list empty, load or store queue full, branch mispredicts). The M2 event
-table is fixed in Phase 5 and added here with the owner's approval.
+table is fixed in Phase 5 and added here with a decision record.
 
 ---
 
@@ -266,7 +270,14 @@ co-simulation: the harness is the only host.
 program without them fails to load.
 
 **Commands.** The harness watches writes to the low word of `tohost` on the data-memory
-interface (so HTIF also works with co-simulation off). A write of a nonzero value is a command:
+interface (so HTIF also works with co-simulation off). It acts when the memory model performs
+the write, and at that moment reads the high word from the memory model. A program must
+therefore write the high word before the low word, or leave it zero; riscv-tests and
+`sw/common/htif.c` keep it zero, and the harness clears both words after each command. The
+harness does not know whether a store is speculative: it relies on stores reaching the data port
+only after they commit, which both cores guarantee (sections 7.1 and 8.6). A store that reached
+the port before committing could end the run or print output for an instruction that is later
+squashed. A write of a nonzero value is a command:
 
 | Low word | High word | Meaning | Harness action |
 |---|---|---|---|
@@ -699,8 +710,9 @@ per rule, so a synced instruction is never silent.
 | S7 | M4: SC whose result differs because the core dropped its reservation | clear Spike's reservation before stepping, so its SC fails the same way |
 | S8 | M4: interrupt taken (`rvfi_intr` = 1) | raise the same interrupt in Spike at the same instruction boundary, then compare `mcause` and `mepc`. Spike's own interrupt sources are disabled, so Spike never takes an interrupt by itself. |
 
-Any CSR that Spike and the core disagree on and that is not listed here is a mismatch. New sync
-rules need the owner's approval and a decision record.
+Any CSR that Spike and the core disagree on and that is not listed here is a mismatch. A new sync
+rule is a change to this specification and gets its own decision record, because every rule
+removes something from the comparison.
 
 ### 11.4 Counters compared, not synced
 

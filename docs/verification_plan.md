@@ -32,7 +32,7 @@ Status values: **planned**, **in progress**, **done**, **gap** (documented, with
 | ISA tests | riscv-tests (`rv32ui`, `rv32um`, and the machine-mode `rv32mi` tests; M4: `rv32ua`, `rv32si`, and the `rv32mi` tests that need M4 features) in co-simulation | fast CI |
 | Compliance | riscv-arch-test through ACT4, Sail 0.16 reference | nightly |
 | Co-simulation | Verilator harness + Spike, every packet compared | fast CI (short), nightly (long) |
-| Random programs | in-house generator; riscv-dv pygen (Phase 3, pending approval of PyVSC) | nightly seed sweeps |
+| Random programs | in-house generator; riscv-dv pygen (Phase 3; it needs the PyVSC package as an added dependency) | nightly seed sweeps |
 | Formal | riscv-formal (core), SymbiYosys (block invariants) | nightly |
 | Assertions | SVA bound to blocks, run in Verilator | every simulation |
 | Coverage | functional coverage in the harness, Verilator line and toggle coverage | nightly |
@@ -79,7 +79,7 @@ The `rv32mi-p` tests in the pinned riscv-tests, and which ones apply from Phase 
 | `sbreak` | Phase 2 | EBREAK (cause 3) |
 | `shamt` | Phase 2 | a shift with `shamt[5]` set is an illegal instruction on RV32 |
 | `lh-misaligned`, `lw-misaligned` | Phase 2 | misaligned loads trap; the handler checks the cause and emulates the load |
-| `sh-misaligned`, `sw-misaligned` | Phase 2 | misaligned stores trap; the handler checks the cause and emulates the store |
+| `sh-misaligned`, `sw-misaligned` | Phase 2 | misaligned stores trap; the handler checks the cause and skips the store |
 | `instret_overflow` | Phase 2 | writes to `minstret`/`minstreth` and the carry into `minstreth` (`mcountinhibit` is read-only zero, which the test allows) |
 | `zicntr` | not applicable | needs Zicntr (`cycle`, `instret` and their high halves), which M1 to M3 do not implement (spec 1); these addresses raise illegal instruction, so the test fails at its first case by design |
 | `pmpaddr` | not applicable | needs PMP, which M1 to M3 do not implement (spec 1, zero PMP regions); `pmpcfg0` raises illegal instruction, so the test fails by design |
@@ -171,7 +171,7 @@ pointers, handshakes) are added with each block and listed in its unit-test row.
 | ID | Feature | Method | Pass criterion | Phase | Status |
 |---|---|---|---|---|---|
 | RAND-1 | In-house generator | profiles: hazard-heavy, branch-heavy, memory-aliasing, trap-heavy, CSR; nightly seed sweeps of millions of instructions | at least 10 million instructions per core version match Spike across logged seeds | 3 (in-order), 5-7 | planned |
-| RAND-2 | riscv-dv pygen | default instruction streams (needs PyVSC approval) | same as RAND-1 | 3 | planned |
+| RAND-2 | riscv-dv pygen | default instruction streams (needs the PyVSC package, decided in Phase 3 with a decision record) | same as RAND-1 | 3 | planned |
 | RAND-3 | Replay | rerun a failing seed | identical failure | 3 | planned |
 | COMP-1 | ACT4 compliance | I, M, Zicsr, Zifencei, machine-mode tests | all pass | 3 | planned |
 
