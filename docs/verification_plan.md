@@ -29,7 +29,7 @@ Status values: **planned**, **in progress**, **done**, **gap** (documented, with
 |---|---|---|
 | Lint and synthesizability | `verilator --lint-only -Wall`, Yosys | fast CI |
 | Block unit tests | cocotb + pytest, Python reference models, constrained-random stimulus | fast CI |
-| ISA tests | riscv-tests (`rv32ui`, `rv32um`; M4: `rv32ua`, `rv32mi`, `rv32si`) in co-simulation | fast CI |
+| ISA tests | riscv-tests (`rv32ui`, `rv32um`, and the machine-mode `rv32mi` tests; M4: `rv32ua`, `rv32si`, and the `rv32mi` tests that need M4 features) in co-simulation | fast CI |
 | Compliance | riscv-arch-test through ACT4, Sail 0.16 reference | nightly |
 | Co-simulation | Verilator harness + Spike, every packet compared | fast CI (short), nightly (long) |
 | Random programs | in-house generator; riscv-dv pygen (Phase 3, pending approval of PyVSC) | nightly seed sweeps |
@@ -63,6 +63,26 @@ Status values: **planned**, **in progress**, **done**, **gap** (documented, with
 | ISA-3 | Zicsr | ACT4 `Zicsr`, CSR-1 | all pass | 2 | planned |
 | ISA-4 | Zifencei | ACT4 `Zifencei`, self-modifying-code directed test | stores are fetched after FENCE.I | 2 | planned |
 | ISA-5 | Every opcode | functional coverage bin per instruction | 100% of implemented instructions retired in co-simulation | 3 | planned |
+| ISA-6 | Machine-mode behavior | riscv-tests `rv32mi-p-*` that apply to M-mode only (table below) | all applicable tests pass in co-simulation | 2 | planned |
+
+The `rv32mi-p` tests in the pinned riscv-tests, and which ones apply from Phase 2:
+
+| Test | Runs from | What it checks on this core |
+|---|---|---|
+| `breakpoint` | Phase 2 | the core has no triggers (spec 4): `tcontrol` raises illegal instruction (the test catches it), `tselect` and `tdata1` read 0 after writes, so the test takes its "breakpoint type not supported" path. Breakpoint matching itself is not tested, because triggers are not implemented |
+| `csr` | Phase 2 | CSRRW/S/C and immediate forms on `mscratch`; the user-mode and F-extension parts are skipped by the test itself, because `misa` shows neither |
+| `mcsr` | Phase 2 | `misa` MXL, `mhartid` = 0, identification CSRs readable, `mtvec` and `mepc` writable |
+| `illegal` | Phase 2 | an illegal instruction traps with the right cause; the supervisor parts are skipped by the test, because `mstatus.MPP` cannot hold S |
+| `ma_fetch` | Phase 2 | jumps and taken branches to a misaligned target trap (cause 0); the parts that need the C extension are skipped, because `misa.C` cannot be set |
+| `ma_addr` | Phase 2 | misaligned loads and stores of each size trap with the right cause and `mtval` |
+| `scall` | Phase 2 | ECALL from M-mode (cause 11) |
+| `sbreak` | Phase 2 | EBREAK (cause 3) |
+| `shamt` | Phase 2 | a shift with `shamt[5]` set is an illegal instruction on RV32 |
+| `lh-misaligned`, `lw-misaligned` | Phase 2 | misaligned loads trap; the handler checks the cause and emulates the load |
+| `sh-misaligned`, `sw-misaligned` | Phase 2 | misaligned stores trap; the handler checks the cause and emulates the store |
+| `instret_overflow` | Phase 2 | writes to `minstret`/`minstreth` and the carry into `minstreth` (`mcountinhibit` is read-only zero, which the test allows) |
+| `zicntr` | not applicable | needs Zicntr (`cycle`, `instret` and their high halves), which M1 to M3 do not implement (spec 1); these addresses raise illegal instruction, so the test fails at its first case by design |
+| `pmpaddr` | not applicable | needs PMP, which M1 to M3 do not implement (spec 1, zero PMP regions); `pmpcfg0` raises illegal instruction, so the test fails by design |
 
 ### 3.3 Traps (spec 1.1)
 
