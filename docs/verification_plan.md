@@ -50,7 +50,7 @@ Status values: **planned**, **in progress**, **done**, **gap** (documented, with
 | INF-3 | HTIF exit and `write` | hello-world (pass and exit code 3), unsupported command | exit codes reported; unsupported command is fatal | 0 (Spike), 1 (harness) | in progress |
 | INF-4 | RVFI trace | decode and print packets from a stub core, with `NRET` = 1 and 2 | fields match the stub's known sequence; 2-channel packets are processed channel 0 first | 1 | planned |
 | INF-5 | Lockstep checker | stub core replaying a Spike trace, then with injected errors in each compared field (PC, insn, rd, rd value, mem addr/data/mask, trap), and in each CSR rule of spec 10.2 (wrong `rdata` under R1 and R2, wrong or legalized `wdata` and wrong `wmask` under W1, wrong trap entry value under W2, a `wmask` set by a counter increment under W3) | every injected error stops the run at the right packet with both traces printed | 1 | planned |
-| INF-6 | Sync rules S1-S8 | one directed case per rule, plus a case where a sync is *not* allowed (e.g. a `minstret` difference) | each override logged with its rule; the non-allowed difference is a mismatch | 1 (S1-S6), 10 (S5 for M4, S7, S8) | planned |
+| INF-6 | Sync rules S1-S8 | one directed case per rule; for S1 a plain read of `mcycle` and of `mcycleh`, a write, and `csrrs` on `mcycle` with a nonzero `rs1` (read-modify-write); plus a case where a sync is *not* allowed (a `minstret` difference) | each override logged with its rule; under S1 Spike's read value, read-modify-write result and written value match the core's with no other override; the non-allowed difference is a mismatch | 1 (S1-S4, S6), 10 (S5, S7, S8) | planned |
 | INF-7 | Spike configuration | start state, memory map, no CLINT (spec 11.1) | first packet matches; `mip` reads 0 on Spike, or rule S5 is recorded | 1 | planned |
 | INF-8 | Timeout | program that never exits | run fails at the cycle limit | 1 | planned |
 
@@ -78,11 +78,11 @@ Status values: **planned**, **in progress**, **done**, **gap** (documented, with
 
 | ID | Feature | Method | Pass criterion / coverage | Phase | Status |
 |---|---|---|---|---|---|
-| CSR-1 | CSR map sweep | read all 4096 addresses; write all-ones and zero to each existing CSR and read back | trap/no-trap and every read value match Spike (with only rules S1-S3 and S6 used, plus S5 if Spike keeps its CLINT) | 2 | planned |
-| CSR-2 | Reset values | read every CSR before any trap | match spec 4 | 2 | planned |
-| CNT-1 | `minstret` | compared on every read; trapping instructions not counted; write then read | matches Spike with no sync | 2 | planned |
-| CNT-2 | `mcycle` | monotonic between reads; write then read | values increase; written value seen next | 2 | planned |
-| CNT-3 | Custom counters | directed programs that cause each event a known number of times | count equals the known number (event counts, not cycle counts) | 2, 5 | planned |
+| CSR-1 | CSR map sweep | read all 4096 addresses; write all-ones, zero and seeded random patterns to each existing CSR and read back (random patterns reveal WARL legalization that two fixed patterns can miss) | trap/no-trap and every read value match Spike, with only rules S1-S3 and S6 used. Reads of synced addresses (`mcycle`(`h`), implemented `mhpmcounter`(`h`) and `mhpmevent`, `marchid`) are copied from the core, so co-simulation does not check their values: CNT-2, CNT-3 and CSR-2 check them with self-checking programs | 2 | planned |
+| CSR-2 | Reset values | self-checking program: read every CSR before any trap and compare with spec 4 in software, failing through `tohost` | every value matches spec 4, including the synced addresses | 2 | planned |
+| CNT-1 | `minstret` | compared on every read; trapping instructions not counted; write then read; a write just below a carry into `minstreth` | matches Spike with no sync | 2 | planned |
+| CNT-2 | `mcycle` | self-checking program (compares in software, fails through `tohost`): successive reads; write `mcycle` and `mcycleh` and read back; write a value just below a carry and read with the high-low-high loop | reads increase; a read-back is at least the written value and below it plus a loose bound (2^16, a sanity limit, not a latency); `mcycleh` increments at the carry; the high-low-high loop returns a consistent 64-bit value | 2 | planned |
+| CNT-3 | Custom counters | self-checking programs (compare in software, fail through `tohost`): write then read back every implemented `mhpmcounterN` and `mhpmcounterNh`; read every `mhpmeventN`; cause each event a known number of times and read the counter before and after | a read-back is at least the written value and below it plus a loose bound; each `mhpmeventN` reads its event ID (0 when not implemented); each event count difference equals the known number (event counts, not cycle counts) | 2, 5 | planned |
 
 ### 3.5 Memory interface (spec 3.3)
 
@@ -182,6 +182,7 @@ of the bins below unless a bin is shown to be unreachable, which is recorded wit
 | Operands | `rd` = `x0`; `rs1` = `rs2`; `rd` = `rs1`; sign and zero corner values (0, -1, min, max) for ALU and M ops |
 | Hazards (in-order) | each forwarding path and operand; load-use; mul/div busy with a dependent |
 | Control flow | taken and not-taken for each branch type; JAL, JALR; misaligned target |
+| Counters | carry from `mcycle` into `mcycleh`; carry from `minstret` into `minstreth`; a high-low-high read that sees the high word change and repeats |
 | Traps | each cause; trap with an older instruction in each later stage; trap during a memory stall; out-of-order: exception at the ROB head with each queue full and during mispredict recovery |
 | Memory | each size and alignment; back-pressure on each port; PMA boundary |
 | Out-of-order | each queue full; ROB full; free list empty; checkpoints exhausted; mispredict, exception flush and serializing flush with each of these; wakeup from each producer (ALU 0, ALU 1, branch, mul/div, load) to each issue queue; back-to-back ALU wakeup; intra-group dependence (2-wide) |

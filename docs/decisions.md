@@ -199,7 +199,10 @@ ROB head.
 `--isa=rv32im_zicsr_zifencei --priv=m --pmpregions=0 --triggers=0`, with the same reset values and
 writable bits (spec section 4). These were measured by reading all 4096 CSR addresses and writing
 all-ones and zero to each one that exists. The exceptions are `misa` (read-only in the core) and
-the identification and counter values covered by sync rules.
+the identification and counter values covered by sync rules. In particular, the core's
+implemented `mhpmeventN` registers read fixed event IDs and its implemented `mhpmcounterN`
+registers count and are writable, while on Spike both read zero whatever is written. Reads of
+them are synced (rule S2), and self-checking programs check their values and writes.
 
 **Alternatives.** A minimal CSR set (only what the ISA requires), with each difference from Spike
 handled by syncing in the harness.
@@ -216,8 +219,9 @@ real logic for no benefit; rule S6 covers it.
 
 **Decision.** M1 to M3 implement `mcycle`, `minstret` and `mhpmcounter3` up as M-mode CSRs, and
 not the Zicntr user-level counters. Custom events (stalls, flushes) use `mhpmcounter3` and up,
-with each `mhpmevent` reading its fixed event ID. Co-simulation syncs reads of `mcycle` and of
-the custom counters, but compares `minstret`.
+with each `mhpmevent` reading its fixed event ID. Co-simulation gives Spike the core's `mcycle`
+before each instruction that accesses it and syncs reads of the custom counters, but compares
+`minstret`.
 
 **Alternatives.** Zicntr (`cycle`, `time`, `instret`); custom counters in the custom CSR address
 range; syncing `minstret` reads as well.
@@ -291,10 +295,22 @@ override is logged with its rule, and the run summary counts them. Spike runs wi
 memory map and without devices the core lacks, and starts from the core's reset state with its
 boot ROM skipped.
 
-**Alternatives.** Copying any differing CSR value; comparing only registers and PC.
+Rule S1 sets Spike's `mcycle` to the core's value *before* the step, taken from the RVFI
+`mcycle` field, instead of copying the result register after it. Rule S2 copies the result
+register of custom counter and event reads, and writes to those registers are not compared.
+
+**Alternatives.** Copying any differing CSR value; comparing only registers and PC. For
+`mcycle`: copying the core's `rd` into Spike's `rd` after the step, with extra rules for
+read-modify-write instructions and for the value written.
 
 **Reason.** A short, explicit list makes every non-compared value reviewable. Logging each
-override means no instruction is silently skipped. Removing Spike's CLINT (with rule S5 as a
+override means no instruction is silently skipped. Setting `mcycle` before the step covers
+plain reads, writes and read-modify-write forms (`csrrs` with a nonzero `rs1`) with one rule:
+Spike computes the read value, the new value and the written value from the same starting
+point as the core, so all of them are still compared. Copying `rd` after the step would leave
+the written value unchecked. The custom counters are not on the RVFI port and read zero on
+Spike, so co-simulation has nothing to compare their writes against; directed self-checking
+programs cover them. Removing Spike's CLINT (with rule S5 as a
 logged fallback) avoids syncing `mip` on every read.
 
 ---

@@ -224,14 +224,17 @@ high-low-high loop. Benchmarks read these registers directly in M-mode (there is
 M1 to M3).
 
 `minstret` is architecturally deterministic, so co-simulation compares it with Spike instead of
-copying it (section 11.4). `mcycle` depends on timing and is synced.
+copying it (section 11.4). `mcycle` depends on timing: before each instruction that accesses it,
+co-simulation sets Spike's `mcycle` to the core's value (rule S1).
 
 ### 5.2 Custom counters
 
 `mhpmcounter3` up to `mhpmcounter(2+NUM_HPM)` count fixed events. The matching `mhpmeventN`
 reads that event's ID (read-only), so a counter's event can always be identified. Counters
 above that range, and their event registers, read zero. Counter values depend on timing, so
-reads of these registers are synced in co-simulation (rule S2).
+reads of these registers are synced in co-simulation (rule S2). Writes to them are not compared
+in co-simulation: these registers are not on the RVFI port (section 10.1), and on Spike they read
+zero whatever is written. Self-checking programs cover them instead (verification plan CNT-3).
 
 M1 events:
 
@@ -654,8 +657,8 @@ per rule, so a synced instruction is never silent.
 
 | Rule | When | Action |
 |---|---|---|
-| S1 | read of `mcycle` or `mcycleh` | copy the core's `rd` value into Spike's `rd` |
-| S2 | read of an implemented `mhpmcounterN`(`h`) or `mhpmeventN` | copy the core's `rd` value |
+| S1 | any CSR instruction that addresses `mcycle` or `mcycleh` (read, write or both) | **before** stepping Spike, set Spike's 64-bit `mcycle` to the core's `rvfi_csr_mcycle_rdata`, the value before the instruction (rule R2 in section 10.2). Spike then computes the value read, the read-modify-write result and the value written itself, and all of them are compared under section 11.2 with no further rule. The harness sets the value without marking the counter as written by software, so Spike's own write by this instruction still suppresses that instruction's increment, as the ISA requires |
+| S2 | read of an implemented `mhpmcounterN`(`h`) or `mhpmeventN` | copy the core's `rd` value into Spike's `rd`. Writes to these registers are not compared: they are not on the RVFI port (section 10.1), and Spike's copies read zero. Self-checking programs check them (verification plan CNT-3) |
 | S3 | read of `marchid` | copy the core's `rd` value (Spike reports its own architecture ID, 5) |
 | S4 | load from a synced region: I/O regions (section 2) and the HTIF words (section 6) | Spike's load returns the core's `rvfi_mem_rdata` through a device model, so sign extension and `rd` are computed by Spike. Stores to these regions are compared, not applied. |
 | S5 | M1 to M3: read of `mip` while Spike has a CLINT the core lacks (fallback only). M4: every read of `mip` or `sip` | M1 to M3: copy the core's `rd` value. M4: copy only the pending bits driven by devices (MSIP, MTIP, MEIP and the PLIC's part of SEIP) from the core's `rd` value; the bits software can write (SSIP, STIP, the software part of SEIP) come from Spike's own state and are compared |
