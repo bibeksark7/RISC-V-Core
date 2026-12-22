@@ -53,6 +53,14 @@ shellcheck_version() {
     shellcheck --version | sed -n 's/^version: //p'
 }
 
+# "clean" if the Verilator source tree matches its checked-out commit.
+# shellcheck disable=SC2329
+verilator_tree() {
+    local status
+    status="$(git -C "$TOOLS_DIR/src/verilator" status --porcelain)" || return 1
+    if [[ -z "$status" ]]; then echo clean; else echo modified; fi
+}
+
 # Sail has no source commit to record, so the report pins the binary's hash.
 # shellcheck disable=SC2329
 sail_sha256() {
@@ -80,6 +88,10 @@ echo
 echo "## HDL tools"
 entry "oss-cad-suite release" cat "$TOOLS_DIR/oss-cad-suite/RELEASE_TAG"
 entry "verilator" verilator --version
+entry "verilator pinned commit" \
+    sed -n 's/^VERILATOR_COMMIT="\([0-9a-f]*\)"$/\1/p' "$SCRIPT_DIR/build_verilator.sh"
+entry "verilator source commit" git -C "$TOOLS_DIR/src/verilator" rev-parse HEAD
+entry "verilator source tree" verilator_tree
 entry "yosys" yosys -V
 entry "sby" sby --version
 entry "iverilog" iverilog -V

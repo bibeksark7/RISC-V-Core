@@ -13,7 +13,10 @@ dtc: Version: DTC 1.7.2
 
 ## HDL tools
 oss-cad-suite release: 2026-11-01
-verilator: Verilator 5.053 devel rev v5.052-654-gdd8a7d5e4 (mod)
+verilator: Verilator 5.054 2026-11-01 rev v5.054
+verilator pinned commit: bbb60a403932a9f695cb6ff001ceb73de6ad9234
+verilator source commit: bbb60a403932a9f695cb6ff001ceb73de6ad9234
+verilator source tree: clean
 yosys: Yosys 0.70+286 (git sha1 63eecf3dd, Release, Clang /usr/bin/clang++ 21.1.8)
 sby: SBY v0.70-9-g79fc9ed
 iverilog: Icarus Verilog version 12.0 (stable) ()

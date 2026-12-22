@@ -9,7 +9,9 @@
 TOOLS_DIR="${TOOLS_DIR:-$HOME/tools}"
 export TOOLS_DIR
 
-PATH="$TOOLS_DIR/spike/bin:$TOOLS_DIR/sail/bin:$PATH:$TOOLS_DIR/oss-cad-suite/bin"
+# The pinned Verilator build (scripts/build_verilator.sh) comes first, so it
+# shadows the one in the OSS CAD Suite.
+PATH="$TOOLS_DIR/verilator/bin:$TOOLS_DIR/spike/bin:$TOOLS_DIR/sail/bin:$PATH:$TOOLS_DIR/oss-cad-suite/bin"
 if command -v ruby >/dev/null 2>&1; then
     # Bundler is installed per user (gem install --user-install).
     PATH="$PATH:$(ruby -e 'print Gem.user_dir')/bin"

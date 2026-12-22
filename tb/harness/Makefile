@@ -36,6 +36,7 @@ all: $(foreach v,$(VARIANTS),$(BUILD)/$(call name,$(v))/Vtb) $(BUILD)/test_mem_p
 
 define variant_rule
 $(BUILD)/$(call name,$(1))/Vtb: $(HARNESS_SRCS) $(HARNESS_HDRS) tb_top.sv $(CORE_SRCS) Makefile
+	mkdir -p $(BUILD)/$(call name,$(1))
 	$(VERILATOR) --cc --exe --build -j $(JOBS) -Wall --top-module tb_top \
 	    -GNRET=$(call nret,$(1)) -GFETCH_WIDTH=$(call fw,$(1)) +define+CORE_MODULE=$(CORE) \
 	    --Mdir $(BUILD)/$(call name,$(1)) -o Vtb \

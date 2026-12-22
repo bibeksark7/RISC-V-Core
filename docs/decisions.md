@@ -524,3 +524,23 @@ point.
 messages. The core always starts at `RESET_PC`, so an ELF with another entry point would run
 from the wrong address on the core and from its entry point on Spike; rejecting it at load time
 gives a clear message instead of a confusing mismatch.
+
+---
+
+## D-027: Verilator pinned to a release built from a clean source tree
+
+**Decision.** The project uses Verilator v5.054 (tag commit `bbb60a40`), built from a clean checkout
+of that tag by `scripts/build_verilator.sh` and installed under `$HOME/tools/verilator`, which
+`scripts/tool_env.sh` puts ahead of the OSS CAD Suite on `PATH`. The same script builds Verilator in
+CI, where the result is cached under a key derived from the script, so local runs and CI use the
+same version. The script refuses a modified source tree and checks that the installed version
+string names the release without the "(mod)" mark. The tool version report records the pinned
+commit, the checked-out commit and whether the tree is clean.
+
+**Alternatives.** The Verilator in the pinned OSS CAD Suite release (2026-11-01), installed in CI
+from the same archive; a distribution package; a submodule built inside the repository.
+
+**Reason.** The OSS CAD Suite build is a development snapshot (5.053, one commit before the v5.054
+tag) built from a modified tree, so its exact source cannot be identified. Distribution packages on
+the CI runner are older than the 5.036 the project requires. A tagged release built from a clean
+tree is reproducible, and the version check makes a wrong or modified build fail at once.
