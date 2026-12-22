@@ -74,3 +74,32 @@ Each entry has:
 - **Regression test:** `test_fatal_harness_errors[huge-len]` (the `HUGE_LEN` stub program must
   end with status 3 and "is outside RAM"), and nine direct edge cases of `Memory::contains` in
   `tb/harness/test_mem_port` ("memory bounds"), two of which wrap with the old formula.
+
+---
+
+## 4. Sequence generator reported a value for a CSR write to `x0`
+
+- **Symptom:** the first lockstep run of the co-simulation test program stopped at packet 15,
+  `csrw mstatus, x15`: `rd_wdata: core 00001800 spike 00000000`.
+- **How found:** co-simulation mismatch (the new lockstep checker), before commit.
+- **Root cause:** the stub sequence generator's model stored the CSR's old value in the
+  record's `rd_wdata` for every CSR instruction, including those whose `rd` is `x0`. RVFI
+  requires `rd_wdata` = 0 when `rd_addr` is 0 (spec 10.1), and Spike writes nothing.
+- **Fix:** the model sets `rd_wdata` only when `rd` is not `x0`.
+- **Regression test:** `test_cosim_program_passes` (every packet of the program, which has CSR
+  writes to `x0` in each form, is compared with Spike).
+
+---
+
+## 5. Harness build failed from an empty build directory with Verilator v5.054
+
+- **Symptom:** after switching to the pinned Verilator release, `make -C tb/harness` failed on a
+  clean tree with `Can't write file: .../build/harness/stub-nret1/Vtb_top__Syms__Slow.cpp`.
+- **How found:** rebuilding from an empty build directory while verifying the Verilator pin.
+- **Root cause:** the Makefile relied on Verilator creating the output directory
+  `build/harness/<variant>` including its missing parent. Verilator v5.054 creates only the last
+  directory level, so the build worked only when `build/harness` already existed.
+- **Fix:** the Makefile creates the output directory before running Verilator. Commit
+  `scripts: pin Verilator v5.054 built from a clean source tree`.
+- **Regression test:** the CI harness job builds from a fresh checkout every run.
+

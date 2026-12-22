@@ -544,3 +544,75 @@ from the same archive; a distribution package; a submodule built inside the repo
 tag) built from a modified tree, so its exact source cannot be identified. Distribution packages on
 the CI runner are older than the 5.036 the project requires. A tagged release built from a clean
 tree is reproducible, and the version check makes a wrong or modified build fail at once.
+
+---
+
+## D-028: The harness drives Spike's processor directly
+
+**Decision.** The harness constructs Spike's `processor_t` itself and implements Spike's memory
+interface (`simif_t`), instead of constructing Spike's whole simulator (`sim_t`). Spike gets its
+own copy of RAM, of the core's size, and nothing else. Spike's commit log, kept in its state,
+gives the registers, CSRs and memory accesses of each instruction; a trap is recognized by the
+trap entry writes of `mepc` and `mcause` together, which no single CSR instruction can make. The
+HTIF words are served through the memory interface's device path, page by page, so that rule S4
+applies to them while the rest of each page behaves as RAM.
+
+**Alternatives.** `sim_t` with the device tree and debug module disabled, and the spec 11.1
+fallbacks for the CLINT; splitting Spike's RAM into separate regions around the HTIF words.
+
+**Reason.** With its own memory interface the harness controls every address Spike can reach:
+there are no devices to disable or work around, the RAM size is exactly the harness's, and no
+address range has to be excluded from testing. Device-path pages also avoid splitting RAM, whose
+regions Spike requires to be whole 4 KiB pages.
+
+---
+
+## D-029: Co-simulation on by default; mismatch is exit status 4
+
+**Decision.** Every harness run checks against Spike unless `--no-cosim` is given. A mismatch
+ends the run with exit status 4, separate from harness errors (3). `--no-sync RULE` disables one
+sync rule, for tests that show the rule is needed.
+
+**Alternatives.** Co-simulation as an opt-in option; reporting mismatches as harness errors.
+
+**Reason.** Checking is the purpose of the harness, so turning it off should be the visible
+choice. A separate status lets random-program sweeps tell a core bug (mismatch) from a broken
+run. Without a way to disable a rule, a test could not show that a passing run depends on it.
+
+---
+
+## D-030: Stub records carry every RVFI field; errors are injected in the stub
+
+**Decision.** Each stub record holds all RVFI fields, including the CSR fields, computed by the
+sequence generator's model under the rules of spec 10.2; the stub copies them to the port.
+Errors are injected by the stub (`+stub_inject=<field>`, `+stub_inject_order=<n>`,
+`+stub_inject_xor=<bits>`), which flips bits of one field of one packet. Values that depend on
+timing on a real core (`mcycle`, the custom counters) are made up by the model, so that the sync
+rules have work to do.
+
+**Alternatives.** A stub that computes the CSR fields in RTL; corrupting packets in the harness
+after they leave the core.
+
+**Reason.** Keeping the stub a plain replayer keeps its RTL small and leaves the CSR behavior in
+one place, the model, which is checked against Spike on every run. Injecting at the core's port
+tests the whole path the real cores use, from the RVFI signals through the harness to the
+checker.
+
+---
+
+## D-031: Harness tests in CI with cached tool builds
+
+**Decision.** The fast CI workflow has a harness job: it builds Verilator and Spike with the same
+scripts as the developer machine (`scripts/build_verilator.sh`, `scripts/build_spike.sh`),
+caches each installation under a key made from its build script and the runner image, then runs
+the harness lint and all harness tests. The RISC-V cross compiler comes from the runner's
+distribution packages.
+
+**Alternatives.** Running the harness tests only on the developer machine; a container image with
+the tools prebuilt.
+
+**Reason.** Every push then checks the harness and the lockstep checker against the pinned tools.
+The cache keeps the long tool builds to the first run after a version change. A container image
+would be one more artifact to build, publish and pin. The cross compiler version only affects
+test programs, which are built and checked in the same job.
+
