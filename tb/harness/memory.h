@@ -29,6 +29,9 @@ class Memory {
     void write64(uint32_t addr, uint64_t value);
     // Write the bytes of `word` selected by `strb` to the aligned word at `addr`.
     void write_strobed(uint32_t word_addr, uint32_t word, unsigned strb);
+    // Pointer to the byte at `addr`, for a reference model that accesses RAM
+    // directly. Requires contains(addr, 1); valid while the Memory lives.
+    uint8_t *host_ptr(uint32_t addr);
 
   private:
     size_t offset(uint32_t addr) const { return static_cast<size_t>(addr - base_); }

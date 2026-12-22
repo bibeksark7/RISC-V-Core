@@ -54,3 +54,8 @@ void Memory::write_strobed(uint32_t word_addr, uint32_t word, unsigned strb) {
         }
     }
 }
+
+uint8_t *Memory::host_ptr(uint32_t addr) {
+    assert(contains(addr, 1));
+    return &bytes_[offset(addr)];
+}

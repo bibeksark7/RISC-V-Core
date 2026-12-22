@@ -1,72 +1,35 @@
 """Harness tests on the stub core (verification plan INF-1 to INF-4, INF-8).
 
+Every run is also checked against Spike in lockstep, except where a test
+breaks the stub's output on purpose to test something else (--no-cosim);
+test_cosim.py tests the checker itself.
+
 Needs Verilator, riscv64-unknown-elf-gcc and binutils on PATH (for example
-after `source scripts/tool_env.sh`). Run with `make -C tb/harness test`.
+after `source scripts/tool_env.sh`), and Spike in $TOOLS_DIR/spike. Run with
+`make -C tb/harness test`.
 """
 
 import re
-import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-
-ROOT = Path(__file__).resolve().parents[3]
-HARNESS_DIR = ROOT / "tb" / "harness"
-BUILD = ROOT / "build" / "harness"
-STUB_PROG = HARNESS_DIR / "stub" / "stub_prog.S"
-MAKE_SEQ = HARNESS_DIR / "stub" / "make_seq.py"
-RISCV_TESTS = ROOT / "third_party" / "riscv-tests"
-CROSS = "riscv64-unknown-elf-"
-ARCH = ["-march=rv32im_zicsr_zifencei", "-mabi=ilp32"]
-LINK = [
-    "-nostdlib",
-    "-nostartfiles",
-    "-static",
-    "-Wl,--no-warn-rwx-segments",
-]
-STATUS = {"pass": 0, "fail": 1, "timeout": 2, "error": 3}
-
-# Memory delay profiles: (imem ready, dmem ready, latency range).
-PROFILES = {
-    "default": [],
-    "no-delay": [
-        "--imem-ready",
-        "1",
-        "--dmem-ready",
-        "1",
-        "--imem-lat",
-        "1:1",
-        "--dmem-lat",
-        "1:1",
-    ],
-    "slow": [
-        "--imem-ready",
-        "0.2",
-        "--dmem-ready",
-        "0.3",
-        "--imem-lat",
-        "3:12",
-        "--dmem-lat",
-        "2:9",
-    ],
-}
-
-
-def run(cmd: list, **kw) -> subprocess.CompletedProcess:
-    return subprocess.run([str(c) for c in cmd], capture_output=True, text=True, timeout=120, **kw)
-
-
-def vtb(nret: int) -> Path:
-    return BUILD / f"stub-nret{nret}" / "Vtb"
-
-
-@pytest.fixture(scope="session", autouse=True)
-def built():
-    """Build both harness variants and the memory model unit test (at most 2 jobs)."""
-    r = run(["make", "-s", "-C", HARNESS_DIR, "all", "JOBS=2"])
-    assert r.returncode == 0, r.stdout + r.stderr
+from harness_util import (
+    ARCH,
+    BUILD,
+    CROSS,
+    LINK,
+    MAKE_SEQ,
+    PROFILES,
+    RISCV_TESTS,
+    ROOT,
+    STATUS,
+    STUB_PROG,
+    build_elf,
+    run,
+    vtb,
+)
 
 
 @dataclass
@@ -96,11 +59,7 @@ def stub_programs(tmp_path_factory) -> dict[str, StubProgram]:
     for name, defines in variants.items():
         d = tmp_path_factory.mktemp(f"stub-{name}")
         elf = d / "prog.elf"
-        r = run(
-            [CROSS + "gcc", *ARCH, *LINK, "-T", ROOT / "sw/common/link.ld", *defines, "-o", elf]
-            + [STUB_PROG]
-        )
-        assert r.returncode == 0, r.stderr
+        build_elf(STUB_PROG, elf, *defines)
         r = run([sys.executable, "-I", MAKE_SEQ, elf, d / "seq"])
         assert r.returncode == 0, r.stderr
         end, _, console = (d / "seq" / "expect.txt").read_text().partition("\nconsole:\n")
@@ -289,6 +248,7 @@ def test_stub_trace_and_console(stub_programs, tmp_path, nret, profile, seed):
     assert trace == prog.trace(nret)
     assert "PASS exit code 0 after" in r.stderr
     assert f"{len(trace)} instructions retired" in r.stderr
+    assert f"cosim compared {len(trace)} packets" in r.stderr
 
 
 def test_two_channel_cycles_are_exercised(stub_programs):
@@ -321,7 +281,11 @@ def test_exit_code_reported_as_failure(stub_programs, tmp_path, nret):
 def test_fatal_harness_errors(stub_programs, tmp_path, variant, message):
     prog = stub_programs[variant]
     assert prog.end.startswith("error")
-    r, _ = run_stub(prog, 1, tmp_path)
+    # A store outside RAM retires on the stub but faults on Spike, so with
+    # co-simulation the run would stop at the mismatch before the store
+    # reaches the memory model. The bus-error check is tested without it.
+    extra = ["--no-cosim"] if variant == "bus-error" else []
+    r, _ = run_stub(prog, 1, tmp_path, *extra)
     assert r.returncode == STATUS["error"], r.stderr
     assert message in r.stderr
     assert "retired packets:" in r.stderr  # the last packets are printed
@@ -343,7 +307,8 @@ def test_channel_gap_is_caught(stub_programs, tmp_path):
 @pytest.mark.parametrize("nret", [1, 2])
 def test_trace_comparison_catches_a_wrong_field(stub_programs, tmp_path, nret):
     prog = stub_programs["pass"]
-    r, trace = run_stub(prog, nret, tmp_path, "+stub_fault=rd_flip")
+    # Without co-simulation: this tests the trace, not the checker.
+    r, trace = run_stub(prog, nret, tmp_path, "--no-cosim", "+stub_fault=rd_flip")
     assert r.returncode == STATUS["pass"], r.stderr
     want = prog.trace(nret)
     diff = [i for i, (a, b) in enumerate(zip(trace, want, strict=True)) if a != b]

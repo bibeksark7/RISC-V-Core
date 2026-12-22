@@ -1,5 +1,5 @@
-// Test harness: runs a program on the core under test (spec sections 3, 6
-// and 10, verification plan INF-1 to INF-4 and INF-8).
+// Test harness: runs a program on the core under test (spec sections 3, 6,
+// 10 and 11, verification plan INF-1 to INF-8).
 //
 //   Vtb [options] <program.elf> [+plusargs for the simulation]
 //
@@ -7,7 +7,8 @@
 // ports. Each port has its own memory model with random back-pressure and
 // response delays. HTIF commands written to `tohost` end the run or print to
 // the console. Every RVFI packet is checked (channel and order rules) and can
-// be written to a trace file.
+// be written to a trace file. Unless --no-cosim is given, Spike runs in
+// lockstep and every packet is compared with it (cosim.h).
 //
 // Output: program console output on stdout; harness messages on stderr, each
 // starting with "harness:"; the RVFI trace in the --trace file.
@@ -18,6 +19,7 @@
 //   2  the cycle limit was reached (timeout)
 //   3  harness error: bad ELF or options, memory protocol violation, bus
 //      error, unsupported HTIF command, RVFI stream error
+//   4  co-simulation mismatch
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -29,12 +31,14 @@
 #include <vector>
 
 #include "Vtb_top.h"
+#include "cosim.h"
 #include "elf_loader.h"
 #include "htif.h"
 #include "mem_port.h"
 #include "memory.h"
 #include "rvfi.h"
 #include "signals.h"
+#include "spike_model.h"
 #include "verilated.h"
 
 #ifndef HARNESS_NRET
@@ -50,7 +54,7 @@ constexpr uint32_t RAM_BASE = 0x80000000u;
 constexpr uint32_t RESET_PC = 0x80000000u;
 constexpr unsigned RESET_CYCLES = 4;
 
-enum Status { PASS = 0, FAIL = 1, TIMEOUT = 2, ERROR = 3 };
+enum Status { PASS = 0, FAIL = 1, TIMEOUT = 2, ERROR = 3, MISMATCH = 4 };
 
 struct Options {
     std::string elf;
@@ -62,6 +66,8 @@ struct Options {
     double imem_ready = 0.7, dmem_ready = 0.7;
     unsigned imem_lat_min = 1, imem_lat_max = 4;
     unsigned dmem_lat_min = 1, dmem_lat_max = 4;
+    bool cosim = true;
+    CosimOptions cosim_opt;
 };
 
 void usage() {
@@ -74,7 +80,10 @@ void usage() {
                  "  --dmem-ready P        same for dmem (default 0.7)\n"
                  "  --imem-lat MIN:MAX    imem response latency in cycles (default 1:4)\n"
                  "  --dmem-lat MIN:MAX    same for dmem (default 1:4)\n"
-                 "  --load-only           load the ELF, print its layout and exit\n";
+                 "  --load-only           load the ELF, print its layout and exit\n"
+                 "  --no-cosim            do not run Spike in lockstep\n"
+                 "  --num-hpm N           implemented custom counters, for rule S2 (default 6)\n"
+                 "  --no-sync RULE        disable sync rule RULE (S1, S2, S3, S4 or S6); for tests only\n";
 }
 
 [[noreturn]] void bad_option(const std::string &msg) {
@@ -146,6 +155,24 @@ Options parse_args(int argc, char **argv) {
             parse_lat(a, value(), o.dmem_lat_min, o.dmem_lat_max);
         } else if (a == "--load-only") {
             o.load_only = true;
+        } else if (a == "--no-cosim") {
+            o.cosim = false;
+        } else if (a == "--num-hpm") {
+            const uint64_t n = parse_u64(a, value());
+            if (n > 29) {
+                bad_option("--num-hpm must be at most 29");
+            }
+            o.cosim_opt.num_hpm = static_cast<unsigned>(n);
+        } else if (a == "--no-sync") {
+            const std::string r = value();
+            bool known = false;
+            for (const std::string &k : Cosim::rules()) {
+                known = known || k == r;
+            }
+            if (!known) {
+                bad_option("unknown sync rule " + r);
+            }
+            o.cosim_opt.disabled_rules.insert(r);
         } else if (a == "--help" || a == "-h") {
             usage();
             std::exit(PASS);
@@ -161,6 +188,9 @@ Options parse_args(int argc, char **argv) {
     }
     if (o.elf.empty()) {
         bad_option("no program given");
+    }
+    if (o.cosim && o.ram_bytes % 4096 != 0) {
+        bad_option("--ram-bytes must be a multiple of 4096 with co-simulation (Spike's page size)");
     }
     return o;
 }
@@ -244,6 +274,27 @@ int run(const Options &opt, int argc, char **argv) {
                       << "\n";
         }
         return PASS;
+    }
+
+    // Spike gets its own RAM, loaded from the same ELF (spec 11.1).
+    std::unique_ptr<SpikeModel> spike;
+    std::unique_ptr<Cosim> cosim;
+    if (opt.cosim) {
+        auto spike_ram = std::make_unique<Memory>(RAM_BASE, opt.ram_bytes);
+        try {
+            load_elf(opt.elf, *spike_ram, RESET_PC);
+            spike = std::make_unique<SpikeModel>(std::move(spike_ram), RESET_PC);
+            // Rule S4 needs the synced ranges; without them (--no-sync S4,
+            // for tests) the HTIF words are plain RAM to Spike.
+            if (opt.cosim_opt.disabled_rules.count("S4") == 0) {
+                spike->add_synced(img.tohost, 8);
+                spike->add_synced(img.fromhost, 8);
+            }
+        } catch (const std::exception &e) {
+            std::cerr << "harness: ERROR cannot set up Spike: " << e.what() << "\n";
+            return ERROR;
+        }
+        cosim = std::make_unique<Cosim>(*spike, opt.cosim_opt, std::cerr);
     }
 
     std::ofstream trace;
@@ -352,6 +403,15 @@ int run(const Options &opt, int argc, char **argv) {
                     trace << format_packet(p) << "\n";
                 }
             }
+            for (const RvfiPacket &p : packets) {
+                if (cosim && !cosim->check(p)) {
+                    for (const std::string &l : cosim->report()) {
+                        std::cerr << "harness: " << l << "\n";
+                    }
+                    top->final();
+                    return MISMATCH;
+                }
+            }
         } catch (const MemPortError &e) {
             return report_error(e.what());
         } catch (const RvfiStreamError &e) {
@@ -373,6 +433,15 @@ int run(const Options &opt, int argc, char **argv) {
 
     print_port_stats("imem", imem);
     print_port_stats("dmem", dmem);
+    if (cosim) {
+        std::cerr << "harness: cosim compared " << cosim->compared() << " packets; sync overrides:";
+        for (const auto &[rule, n] : cosim->sync_counts()) {
+            std::cerr << " " << rule << "=" << n;
+        }
+        std::cerr << "\n";
+    } else {
+        std::cerr << "harness: cosim off\n";
+    }
     const std::string where = " after " + std::to_string(cycle) + " cycles, " + std::to_string(stream.retired()) +
                               " instructions retired";
     if (htif.state() == Htif::State::Exited) {
