@@ -3,9 +3,9 @@
 # (decision D-005).
 #
 # The same script runs on the developer machine and in CI, so the harness
-# links the same Spike in both. The source is checked out at the pinned
-# commit into $TOOLS_DIR/src/riscv-isa-sim and installed into
-# $TOOLS_DIR/spike. A successful build writes the commit to
+# links the same Spike in both. The source, with its submodules at the commits
+# the pinned commit records, is checked out into $TOOLS_DIR/src/riscv-isa-sim
+# and installed into $TOOLS_DIR/spike. A successful build writes the commit to
 # $TOOLS_DIR/spike/.source-commit.
 #
 # An existing installation is kept when its stamp names the pinned commit, or,
@@ -29,10 +29,18 @@ SRC="$TOOLS_DIR/src/riscv-isa-sim"
 PREFIX="$TOOLS_DIR/spike"
 STAMP="$PREFIX/.source-commit"
 
+# tree_at_pin: the source tree is at the pinned commit, every submodule is
+# checked out at its recorded commit, and nothing is modified or untracked.
 tree_at_pin() {
     [[ -d "$SRC/.git" ]] &&
         [[ "$(git -C "$SRC" rev-parse HEAD)" == "$SPIKE_COMMIT" ]] &&
-        [[ -z "$(git -C "$SRC" status --porcelain)" ]]
+        ! git -C "$SRC" submodule status --recursive | grep -q '^[^ ]' &&
+        [[ -z "$(git -C "$SRC" status --porcelain --ignore-submodules=none)" ]]
+}
+
+clean_tree() {
+    git -C "$SRC" clean -qxdf
+    git -C "$SRC" submodule foreach --quiet --recursive git clean -qxdf
 }
 
 if [[ -x "$PREFIX/bin/spike" && -f "$PREFIX/lib/libriscv.so" ]]; then
@@ -52,9 +60,11 @@ if [[ ! -d "$SRC/.git" ]]; then
 fi
 git -C "$SRC" fetch --quiet --depth 1 origin "$SPIKE_COMMIT"
 git -C "$SRC" checkout --quiet --detach "$SPIKE_COMMIT"
-git -C "$SRC" clean -qxdf
+git -C "$SRC" submodule update --quiet --init --recursive
+clean_tree
 if ! tree_at_pin; then
     echo "spike source tree is not at $SPIKE_COMMIT or has local changes:" >&2
+    git -C "$SRC" submodule status --recursive >&2
     git -C "$SRC" status --short >&2
     exit 1
 fi
@@ -67,7 +77,7 @@ mkdir -p "$SRC/build"
     make -j "$JOBS"
     make install
 )
-git -C "$SRC" clean -qxdf
+clean_tree
 if ! tree_at_pin; then
     echo "the build changed tracked files in the spike source tree" >&2
     exit 1

@@ -103,3 +103,21 @@ Each entry has:
   `scripts: pin Verilator v5.054 built from a clean source tree`.
 - **Regression test:** the CI harness job builds from a fresh checkout every run.
 
+
+---
+
+## 6. Spike build script did not check out Spike's submodule
+
+- **Symptom:** the first run of the CI harness job failed while building Spike:
+  `No rule to make target '../softfloat/../berkeley-softfloat-3/source/include/softfloat.h'`.
+- **How found:** CI (first run of the harness job, from a fresh runner with no cached tools).
+- **Root cause:** at the pinned commit, Spike takes its floating-point library from the
+  `berkeley-softfloat-3` submodule. `scripts/build_spike.sh` checked out the pinned commit but
+  never initialized submodules, and its clean-tree check did not look at them. On the developer
+  machine the source tree had been cloned with its submodule, so the script never needed it.
+- **Fix:** the script initializes Spike's submodules at the recorded commits, cleans them, and
+  its clean-tree check requires every submodule to be checked out at its recorded commit with no
+  changes.
+- **Regression test:** the CI harness job builds Spike from a fresh clone whenever the script
+  changes (the cache key is the script's hash); the fixed script was also run from an empty tools
+  directory on the developer machine.
