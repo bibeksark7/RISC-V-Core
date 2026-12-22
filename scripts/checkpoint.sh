@@ -129,6 +129,41 @@ ci_green() {
     grep -qx success <<<"$conclusions"
 }
 
+# docs_present: the phase 1 documents exist and are not empty.
+docs_present() {
+    local f rc=0
+    for f in docs/spec.md docs/verification_plan.md docs/decisions.md docs/bug_log.md; do
+        if [[ ! -s "$f" ]]; then
+            echo "missing or empty: $f"
+            rc=1
+        fi
+    done
+    return "$rc"
+}
+
+# csr_report_current: rerunning the Spike CSR probe reproduces the committed report.
+csr_report_current() {
+    local now
+    now="$("$PROJECT_VENV/bin/python" scripts/spike_csr_probe.py)" || return 1
+    diff -u reports/spike_csr_map.txt - <<<"$now"
+}
+
+harness_lint() {
+    make -s -C tb/harness lint
+}
+
+# harness_tests: build the harness variants and run their tests (at most 2 jobs).
+harness_tests() {
+    make -s -C tb/harness test JOBS=2 PYTHON="$PROJECT_VENV/bin/python"
+}
+
+# lockstep_checker_tested: the Spike lockstep checker catches injected
+# mismatches. Built in Phase 1 batch 2b; until then this check fails.
+lockstep_checker_tested() {
+    echo "the lockstep checker (Phase 1 batch 2b) is not built yet"
+    return 1
+}
+
 # ----------------------------------------------------------------- phases
 
 phase0() {
@@ -147,6 +182,16 @@ phase0() {
     check "CI full workflow green for HEAD" ci_green full.yml
 }
 
+# Phase 1 repeats every phase 0 check, then adds its own.
+phase1() {
+    phase0
+    check "spec, verification plan, decision and bug logs present" docs_present
+    check "Spike CSR map report reproducible" csr_report_current
+    check "harness top level and stub core pass Verilator lint" harness_lint
+    check "harness builds and its tests pass" harness_tests
+    check "lockstep checker catches injected mismatches" lockstep_checker_tested
+}
+
 # ------------------------------------------------------------------- main
 
 if [[ $# -ne 1 ]]; then
@@ -157,6 +202,7 @@ phase="$1"
 
 case "$phase" in
 0) phase0 ;;
+1) phase1 ;;
 *)
     echo "checkpoint: phase $phase has no checks defined yet" >&2
     exit 2
