@@ -17,6 +17,7 @@ INF-7: Spike's start state, RAM size and missing devices.
 
 import json
 import re
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -63,7 +64,7 @@ class CosimProgram:
 
 
 def make_seq(elf: Path, out: Path, *extra) -> CosimProgram:
-    r = run(["python3", "-I", MAKE_SEQ, *extra, elf, out])
+    r = run([sys.executable, "-I", MAKE_SEQ, *extra, elf, out])
     assert r.returncode == 0, r.stderr
     records = json.loads((out / "records.json").read_text())
     trace = {n: (out / f"trace-nret{n}.txt").read_text().splitlines() for n in (1, 2)}
