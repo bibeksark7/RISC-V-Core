@@ -275,8 +275,9 @@ ELF symbols `tohost` and `fromhost`. This is the interface used by riscv-tests, 
 suite and the project's own firmware (`sw/common/htif.c`). Spike's own HTIF host is not used in
 co-simulation: the harness is the only host.
 
-**Requirements on the program.** Both symbols must exist, be 8-byte aligned, and lie in RAM. A
-program without them fails to load.
+**Requirements on the program.** Both symbols must exist, be 8-byte aligned, and lie in RAM. The
+ELF entry point must be `RESET_PC`, because the core always starts there (decision D-026). A
+program that breaks either rule fails to load.
 
 **Commands.** The harness watches writes to the low word of `tohost` on the data-memory
 interface (so HTIF also works with co-simulation off). It acts when the memory model performs
