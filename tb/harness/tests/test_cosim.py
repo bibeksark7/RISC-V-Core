@@ -11,7 +11,8 @@ field, and print both traces. The outcome of every injection is written to
 build/harness/cosim_injections.txt.
 INF-6: the passing run logs exactly the expected overrides; disabling each
 rule makes the run stop where the rule is needed; a minstret difference is a
-mismatch, never synced.
+mismatch, never synced. A second program (stub/mcycleh_prog.S) checks S1 where
+the high halves of the core's and Spike's mcycle differ.
 INF-7: Spike's start state, RAM size and missing devices.
 """
 
@@ -26,6 +27,7 @@ from harness_util import (
     BUILD,
     COSIM_PROG,
     MAKE_SEQ,
+    MCYCLEH_PROG,
     PROFILES,
     STATUS,
     build_elf,
@@ -174,6 +176,28 @@ def test_sync_log(prog, tmp_path, nret):
         assert int(m.group(2), 16) == pcs[int(m.group(1))]
     s3 = next(m for m in syncs if m.group(3) == "S3")
     assert (s3.group(5), s3.group(6)) == ("00000000", "00000005")  # Spike's marchid is 5
+
+
+@pytest.mark.parametrize("nret", [1, 2])
+def test_s1_sets_the_mcycle_high_half(tmp_path, nret):
+    """S1 sets all 64 bits of Spike's mcycle, not only the low half: the core's
+    counter has crossed a multiple of 2^32 and Spike's has not."""
+    build_elf(MCYCLEH_PROG, tmp_path / "mcycleh.elf")
+    p = make_seq(tmp_path / "mcycleh.elf", tmp_path / "seq")
+    r, trace = run_cosim(p, nret, tmp_path)
+    assert r.returncode == STATUS["pass"], r.stderr
+    assert trace == p.trace[nret]
+    syncs = [SYNC_LINE.match(line) for line in r.stderr.splitlines() if " SYNC " in line]
+    assert all(syncs), r.stderr
+    assert [(int(m.group(1)), m.group(3)) for m in syncs] == expected_syncs(p)
+    # High halves (core, Spike before the override) where they differ.
+    high = {int(m.group(1)): (m.group(5)[:8], m.group(6)[:8]) for m in syncs}
+    differ = {order: h for order, h in high.items() if h[0] != h[1]}
+    assert list(differ.values()) == [("00000001", "00000000"), ("80000000", "7fffffff")]
+    # Both are reads of mcycleh, and Spike's rd was compared with the core's.
+    for order, (core_high, _) in differ.items():
+        assert {"csr:b80", "csr_read"} <= set(p.records[order]["tags"])
+        assert f" rd=x{p.records[order]['rd']}:{core_high} " in trace[order]
 
 
 def rule_needed_at(p: CosimProgram, rule: str) -> int:

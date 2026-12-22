@@ -9,6 +9,7 @@ BUILD = ROOT / "build" / "harness"
 STUB_PROG = HARNESS_DIR / "stub" / "stub_prog.S"
 MAKE_SEQ = HARNESS_DIR / "stub" / "make_seq.py"
 COSIM_PROG = HARNESS_DIR / "stub" / "cosim_prog.S"
+MCYCLEH_PROG = HARNESS_DIR / "stub" / "mcycleh_prog.S"
 RISCV_TESTS = ROOT / "third_party" / "riscv-tests"
 CROSS = "riscv64-unknown-elf-"
 ARCH = ["-march=rv32im_zicsr_zifencei", "-mabi=ilp32"]
