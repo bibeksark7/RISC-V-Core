@@ -650,9 +650,9 @@ names. `NRET` channels are packed side by side; channel 0 is the oldest instruct
 
 ## 11. Co-simulation contract
 
-The Verilator harness links Spike (`libriscv`) and steps it once for every RVFI packet. The
-harness is specified in detail in Phase 1, batch 2. This section fixes what is compared and the
-only cases where Spike's state is overridden.
+The Verilator harness links Spike (`libriscv`) and steps it once for every RVFI packet. This
+section fixes what is compared and the only cases where Spike's state is overridden; section 11.5
+describes the harness.
 
 ### 11.1 Spike configuration
 
@@ -729,6 +729,65 @@ removes something from the comparison.
 `minstret` is defined by the ISA (instructions retired), so it is compared like any other
 register. A difference is a bug in the core or in Spike, and is logged as one.
 
+### 11.5 Harness
+
+The Verilator harness (`tb/harness`) runs one program on the core under test, with Spike in
+lockstep unless co-simulation is turned off.
+
+**Command line.** `Vtb [options] <program.elf> [+plusargs]`. Plusargs are passed to the
+simulation.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--trace FILE` | none | write every RVFI packet to FILE (format below) |
+| `--max-cycles N` | 1000000 | cycle limit; reaching it ends the run with status 2 |
+| `--seed N` | 1 | seed of the memory models' random ready and latency |
+| `--ram-bytes N` | 16 MiB | RAM size, for the core and for Spike; a multiple of 4096 with co-simulation |
+| `--imem-ready P`, `--dmem-ready P` | 0.7 | probability that a port's `ready` is high in a cycle |
+| `--imem-lat MIN:MAX`, `--dmem-lat MIN:MAX` | 1:4 | response latency range in cycles |
+| `--load-only` | | load the ELF, print its entry point, HTIF words and segments, and exit |
+| `--no-cosim` | | run without Spike |
+| `--num-hpm N` | 6 | implemented custom counters, for rule S2 |
+| `--no-sync RULE` | | disable sync rule S1, S2, S3, S4 or S6; for testing the harness only |
+
+**Exit status.**
+
+| Status | Meaning |
+|---|---|
+| 0 | the program exited with code 0 (pass) |
+| 1 | the program exited with a nonzero code |
+| 2 | the cycle limit was reached |
+| 3 | harness error: bad ELF or option, memory protocol violation, bus error, unsupported HTIF command, RVFI stream error (section 10.2 channel and order rules) |
+| 4 | co-simulation mismatch |
+
+**Output.** The program's console output goes to standard output. Harness messages go to
+standard error, each line starting with `harness:`: one `SYNC` line per override (section
+11.3), the mismatch report, memory port statistics, a co-simulation summary (packets compared,
+overrides per rule) and the result line.
+
+**Mismatch report.** The first packet with a difference stops the run. The report names the
+packet (`MISMATCH at #<order> ch<channel> pc=<pc>`), lists every differing field as
+`<field>: core <value> spike <value>` (CSR fields with the rule that applies, for example
+`csr.mtvec.wdata (W1)`), then prints the last 32 packets of the core's trace and of Spike's.
+
+**Trace format.** One line per packet, fields separated by one space:
+`#<order> ch<channel> pc=<pc_rdata> next=<pc_wdata> insn=<insn>
+rd=x<n>:<rd_wdata> rs1=x<n>:<rs1_rdata> rs2=x<n>:<rs2_rdata>`, then
+`mem=-` or `mem=<r|w|rw>@<addr>:<rmask>/<wmask>:<rdata>/<wdata>`, then the flags `trap`, `intr`,
+`halt`, `mode=<m>` and `ixl=<x>` when set or different from the M1 values (mode 3, ixl 1), then
+`csr.<name>=<rmask>/<wmask>:<rdata>/<wdata>` for every CSR whose `rmask` or `wmask` is nonzero.
+Values are lowercase hexadecimal without a prefix: 8 digits for 32-bit values, 16 for the
+counters, 1 for memory masks. Spike's packets in a mismatch report use the same format.
+
+**Spike in the harness.** The harness constructs Spike's processor directly and is its only
+memory system, so Spike has no device tree, boot ROM, debug module, CLINT, PLIC or UART: every
+access outside RAM faults on Spike, and its `mip` reads 0 (section 11.1; the fallbacks there are
+not needed, verification plan INF-7). Spike has its own copy of RAM, loaded from the same ELF.
+The HTIF words of rule S4 lie inside RAM: Spike reaches every 4 KiB page that holds one of them
+through the harness's device path instead of direct memory access. On those pages, accesses
+outside the HTIF words behave as RAM; loads from the HTIF words return the core's
+`rvfi_mem_rdata`, and stores to them are compared but not applied.
+
 ---
 
 ## 12. Formal verification configuration
@@ -803,8 +862,6 @@ reduced sizes:
 | Exact multiply/divide latencies | Phase 2 |
 | riscv-formal depths per check | Phases 3 and 5 |
 | M2 performance counter events | Phase 5 |
-| Spike constructed by the harness without a device tree, boot ROM, debug module and CLINT (otherwise the fallbacks in section 11.1, with any excluded range recorded as a gap) | Phase 1, batch 2b (INF-7) |
-| How the harness maps the HTIF words in Spike for rule S4 (they lie inside RAM, so Spike's RAM is split around them) | Phase 1, harness batch |
 | Predictor placement and timing | Phase 8 |
 | HTIF visibility with caches; store bus errors in hardware | Phase 9 |
 | M4 CSR set, interrupt delivery details, reservation-loss events | Phase 10 |
