@@ -7,7 +7,11 @@ Memory::Memory(uint32_t base, uint32_t size) : base_(base), bytes_(size, 0) {
 }
 
 bool Memory::contains(uint32_t addr, uint64_t len) const {
-    return addr >= base_ && static_cast<uint64_t>(addr) + len <= static_cast<uint64_t>(base_) + bytes_.size();
+    // Compare the offset and the length with the size separately, so no sum
+    // can wrap: addr - base_ cannot underflow after the first test, and
+    // size - len cannot underflow after the second.
+    const uint64_t size = bytes_.size();
+    return addr >= base_ && len <= size && static_cast<uint64_t>(addr - base_) <= size - len;
 }
 
 uint8_t Memory::read8(uint32_t addr) const {

@@ -53,3 +53,24 @@ Each entry has:
   committed).
 - **Regression test:** the unit test itself; its coverage line for each profile now shows the
   counts at the clock edge (for latency 1: 20000 cycles with 1 in flight).
+
+---
+
+## 3. RAM bounds check overflowed for huge lengths
+
+- **Symptom:** an HTIF `write` syscall with a length near 2^64 passed the harness's buffer
+  check, and the harness then read past RAM and aborted on an internal assertion
+  (`Memory::read8: Assertion 'contains(addr, 1)' failed`, exit by SIGABRT) instead of
+  stopping with harness status 3. Reproduced with the stub program variant `HUGE_LEN`
+  (length 2^64 - 8).
+- **How found:** code review of batch 2a (reviewer finding), then reproduced with the new test
+  before the fix.
+- **Root cause:** `Memory::contains(addr, len)` computed `uint64_t(addr) + len` and compared it
+  with the end of RAM. For `len` close to 2^64 the sum wraps to a small value inside RAM, so an
+  impossible range was accepted. Every bounds check in the harness (ELF segments, memory
+  ports, HTIF block and buffer) goes through this function.
+- **Fix:** the check compares `len` with the RAM size and the offset `addr - base` with
+  `size - len`, neither of which can wrap. Commit `tb: make the RAM bounds check overflow-free`.
+- **Regression test:** `test_fatal_harness_errors[huge-len]` (the `HUGE_LEN` stub program must
+  end with status 3 and "is outside RAM"), and nine direct edge cases of `Memory::contains` in
+  `tb/harness/test_mem_port` ("memory bounds"), two of which wrap with the old formula.

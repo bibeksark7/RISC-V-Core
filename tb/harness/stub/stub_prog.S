@@ -12,6 +12,7 @@
  *   BAD_DEVICE      write a nonzero tohost high word before the low word
  *                   (an HTIF device command, which the harness rejects)
  *   BAD_SYSCALL     use syscall number 93 instead of write (64)
+ *   HUGE_LEN        write length 2^64 - 8 (the buffer end wraps past 2^64)
  *   BUS_ERROR       store to an address below RAM
  *   LOOP            loop forever after the console output (no exit)
  */
@@ -65,9 +66,16 @@ _start:
     la      x17, msg
     sw      x17, 16(x16)
     sw      x0, 20(x16)
+#ifdef HUGE_LEN
+    li      x17, -8
+    sw      x17, 24(x16)
+    li      x17, -1
+    sw      x17, 28(x16)
+#else
     li      x17, MSG_LEN
     sw      x17, 24(x16)
     sw      x0, 28(x16)
+#endif
     la      x18, tohost
 
 #ifdef BAD_DEVICE

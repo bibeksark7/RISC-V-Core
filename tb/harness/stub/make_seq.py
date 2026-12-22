@@ -127,9 +127,18 @@ class Model:
         elif low & 1:
             self.end = f"exit {low >> 1}"
         else:
+            if low % 8 or not RAM_BASE <= low <= RAM_BASE + RAM_BYTES - 64:
+                self.end = "error HTIF syscall block outside RAM"
+                return
             num, fd, buf, length = (self.read(low + 8 * i, 8) for i in range(4))
-            if num != 64 or fd != 1:
+            if num != 64:
                 self.end = f"error unsupported HTIF syscall {num}"
+                return
+            if fd != 1:
+                self.end = f"error HTIF write to unsupported file descriptor {fd}"
+                return
+            if not (RAM_BASE <= buf and buf + length <= RAM_BASE + RAM_BYTES):
+                self.end = "error HTIF write buffer outside RAM"
                 return
             self.console += bytes(self.read(buf + i, 1) for i in range(length)).decode()
             self.write(self.tohost, 8, 0)

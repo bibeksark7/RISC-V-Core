@@ -16,7 +16,8 @@ class Memory {
     uint32_t base() const { return base_; }
     uint32_t size() const { return static_cast<uint32_t>(bytes_.size()); }
 
-    // True if [addr, addr + len) lies inside the region. len may be 0.
+    // True if [addr, addr + len) lies inside the region. len may be 0 and may
+    // be any 64-bit value; the check cannot overflow.
     bool contains(uint32_t addr, uint64_t len) const;
 
     // All accessors require contains() for the accessed range.

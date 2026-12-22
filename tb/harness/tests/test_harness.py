@@ -88,6 +88,7 @@ def stub_programs(tmp_path_factory) -> dict[str, StubProgram]:
         "exit3": ["-DEXIT_CODE=3"],
         "bad-device": ["-DBAD_DEVICE"],
         "bad-syscall": ["-DBAD_SYSCALL"],
+        "huge-len": ["-DHUGE_LEN"],
         "bus-error": ["-DBUS_ERROR"],
         "loop": ["-DLOOP"],
     }
@@ -269,6 +270,7 @@ def test_memory_model_unit():
     assert sum(line.startswith("PASS  checks catch") for line in lines) == 8
     assert sum(line.startswith("PASS  model rejects") for line in lines) == 13
     assert sum(line.startswith("PASS  traffic") for line in lines) == 16
+    assert sum(line.startswith("PASS  memory bounds") for line in lines) == 9
 
 
 # ------------------------------------------------------- INF-3 and INF-4
@@ -311,6 +313,7 @@ def test_exit_code_reported_as_failure(stub_programs, tmp_path, nret):
     [
         ("bad-device", "HTIF: unsupported HTIF device command: tohost = 0x100000001"),
         ("bad-syscall", "HTIF: unsupported HTIF syscall 93"),
+        ("huge-len", ", +0xfffffffffffffff8) is outside RAM"),
         ("bus-error", "bus error: access at 0x7ffffff0 is outside RAM"),
     ],
 )

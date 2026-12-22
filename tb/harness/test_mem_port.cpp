@@ -14,6 +14,8 @@
 //    wrong strobes, write on the instruction port, access outside RAM). The
 //    model must reject every one with the right message.
 //
+// 0. Memory::contains on its edges, including lengths that would wrap.
+//
 // Prints one PASS or FAIL line per case; exits 1 if any case fails.
 #include <algorithm>
 #include <array>
@@ -197,6 +199,33 @@ const Profile PROFILES[] = {
     {"ready 0.9, latency 1-8", 0.9, 1, 8, 0.5},
 };
 
+// Memory::contains on its edges, including lengths whose sum with the address
+// would wrap a 64-bit integer.
+void part0_memory_bounds() {
+    const Memory mem(BASE, SIZE);
+    const uint64_t huge = ~uint64_t{0};
+    const struct {
+        uint32_t addr;
+        uint64_t len;
+        bool want;
+        const char *name;
+    } cases[] = {
+        {BASE, SIZE, true, "whole region"},
+        {BASE, SIZE + 1ull, false, "one byte too long"},
+        {BASE + SIZE - 1, 1, true, "last byte"},
+        {BASE + SIZE, 0, true, "empty range at the end"},
+        {BASE + SIZE, 1, false, "first byte past the end"},
+        {BASE - 1, 1, false, "byte below the region"},
+        {BASE + 8, huge - 7, false, "length 2^64 - 8 (sum wraps)"},
+        {BASE + 1, huge, false, "length 2^64 - 1"},
+        {0xFFFFFFFFu, 2, false, "address 2^32 - 1"},
+    };
+    for (const auto &c : cases) {
+        const bool got = mem.contains(c.addr, c.len);
+        report(got == c.want, std::string("memory bounds: ") + c.name, got ? "inside" : "outside");
+    }
+}
+
 void part1_random_traffic() {
     struct Port {
         const char *name;
@@ -339,6 +368,7 @@ void part3_broken_requester() {
 }  // namespace
 
 int main() {
+    part0_memory_bounds();
     part1_random_traffic();
     part2_broken_model();
     part3_broken_requester();
