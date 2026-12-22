@@ -865,3 +865,4 @@ reduced sizes:
 | M4 CSR set, interrupt delivery details, reservation-loss events | Phase 10 |
 | M4: the `time` CSR and how its reads are synced; whether Spike takes an interrupt from a software-written pending bit at the same boundary as the core | Phase 10 |
 | M4: the harness signal that gives the PLIC's part of SEIP for rule S5; where the trap entry writes of an interrupt appear on RVFI | Phase 10 |
+| M4: load data of an instruction that both reads and writes memory (AMOs). The checker reads Spike's load data from Spike's RAM after the step, which by then holds the value the instruction wrote, so the `mem_rdata` comparison would be wrong. The value must be taken before the write | Phase 10 |
