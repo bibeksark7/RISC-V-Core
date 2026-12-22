@@ -658,12 +658,10 @@ describes the harness.
 
 - ISA `rv32im_zicsr_zifencei`, privilege `m`, 0 PMP regions, 0 triggers, WFI as no-op (M1 to
   M3): the flags used for `reports/spike_csr_map.txt`.
-- **No platform devices.** Spike is built without a device tree (`--disable-dtb`; `dtb_enabled`
-  = false when the harness constructs it) and without a debug module (`--no-dm`; no debug module
-  configuration). It then has no boot ROM at `0x1000`, no debug module at `0x0`, and no CLINT,
-  PLIC or UART, so its `mip` reads 0 like the core's, and accesses to those ranges fault on both.
-  The pinned Spike provides both options; verification plan INF-7 checks the result in the
-  harness.
+- **No platform devices.** The harness constructs Spike's processor with no devices (section
+  11.5). It then has no boot ROM at `0x1000`, no debug module at `0x0`, and no CLINT, PLIC or
+  UART, so its `mip` reads 0 like the core's, and accesses to those ranges fault on both.
+  Verification plan INF-7 checks the result in the harness.
   - Fallback if the harness cannot remove the CLINT: at the start of the run the harness sets
     the CLINT's `mtimecmp` to all ones, so MTIP stays clear and `mip` still reads 0 (INF-7
     checks it). No sync rule is needed for `mip` in M1 to M3 in either case.
@@ -681,9 +679,9 @@ describes the harness.
 ### 11.2 Per-packet comparison
 
 Packets are processed in `rvfi_order` order, which within a cycle is channel 0 first (section
-10.2). For every packet the harness records Spike's CSR values, applies any sync rule that acts
-before the step (S1), steps Spike once, applies the rules that act after the step (S2 to S6),
-and then compares:
+10.2). For every packet the harness applies any sync rule that acts before the step (S1), records
+Spike's CSR values, steps Spike once, applies the rules that act after the step (S2 to S6), and
+then compares:
 - PC (`pc_rdata`), instruction word, next PC (`pc_wdata`);
 - trap flag;
 - destination register number and value;
