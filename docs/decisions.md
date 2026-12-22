@@ -453,3 +453,68 @@ addresses.
 constant or synced, so formal would only check the port wiring. The co-simulation sweep (CSR-1)
 already compares every address and every write mask with Spike. One `csr_ill` check per address
 block catches a decoder that accepts a whole range, without thousands of near-identical proofs.
+
+---
+
+## D-024: Harness memory model performs requests at acceptance
+
+**Decision.** Each core memory port has its own model (`tb/harness/mem_port.cpp`) over one
+shared RAM. `ready` is drawn at random at the start of each cycle, independent of the request.
+A request is performed on the RAM in the cycle it is accepted, and its response is queued with a
+random latency and returned in request order. The model checks the core's side of the protocol
+(spec 3.3): a stalled request must stay unchanged and must not be withdrawn, at most
+`*_MAX_OUTSTANDING` requests may be in flight, addresses must be aligned (to the fetch block on
+the instruction port, to the access size on the data port), and write strobes must match the size
+and address. An address outside RAM is a fatal harness error, not an error response.
+
+**Alternatives.** Performing requests when their responses are returned; deriving `ready` from
+the request; driving `rsp_err` for addresses outside RAM.
+
+**Reason.** Performing at acceptance makes a write visible to every later request on either
+port, which is what spec 3.3 promises, without having to order the two ports' response queues
+against each other. A `ready` that does not depend on the request avoids a combinational path
+from core outputs to core inputs through the harness, so the core cannot hide a loop behind it.
+The core's PMA check stops every access outside a region before it is issued (spec section 2),
+so a request outside RAM is a core bug and the run stops at it.
+
+---
+
+## D-025: Stub core replays records generated from the test program
+
+**Decision.** The harness is tested on a stub core with the core's port list
+(`tb/harness/stub/stub_core.sv`). It replays retirement records, but fetches each instruction
+over the instruction port and performs each load and store over the data port, so the ELF
+loader, the memory models and HTIF are exercised end to end. The records and the expected
+RVFI traces are produced by `tb/harness/stub/make_seq.py`, which runs the test program on a small
+model of the RV32I instructions it uses, with an HTIF host that answers at once, like the
+harness. Fault switches in the stub (`+stub_fault=`) break the RVFI stream on purpose, so the
+harness stream checks and the trace comparison are shown to fail.
+
+**Alternatives.** Generating the records from Spike's commit log; a stub driven entirely from
+C++ without a Verilated top level.
+
+**Reason.** Spike's own HTIF host answers a syscall only every few thousand instructions, so its
+log of the console poll loop does not match what the harness does, and the log would have to be
+edited. The model only needs the dozen instructions the stub programs use, and every value it
+produces is checked against the RAM contents the stub reads back. A Verilated stub with the real
+port list tests the code that unpacks `NRET` channels from Verilator's packed ports, which a C++
+stub would bypass. The Spike-based replay belongs to batch 2b, where Spike is linked.
+
+---
+
+## D-026: Harness exit status and program requirements
+
+**Decision.** The harness exits with 0 when the program exits with code 0, 1 when it exits with
+a nonzero code, 2 at the cycle limit, and 3 on a harness error (bad ELF or option, memory
+protocol violation, access outside RAM, unsupported HTIF command, RVFI stream error). Console
+output goes to stdout, harness messages to stderr, the RVFI trace to a file. Besides the HTIF
+symbols of spec section 6, the loader requires the ELF entry point to equal `RESET_PC`, loadable
+segments to lie entirely in RAM, and a 32-bit little-endian RISC-V executable.
+
+**Alternatives.** Returning the program's exit code directly, as Spike does; ignoring the entry
+point.
+
+**Reason.** Separate statuses let scripts tell a failing test from a broken run without parsing
+messages. The core always starts at `RESET_PC`, so an ELF with another entry point would run
+from the wrong address on the core and from its entry point on Spike; rejecting it at load time
+gives a clear message instead of a confusing mismatch.

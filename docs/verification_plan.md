@@ -45,14 +45,20 @@ Status values: **planned**, **in progress**, **done**, **gap** (documented, with
 
 | ID | Feature | Method | Pass criterion / coverage | Phase | Status |
 |---|---|---|---|---|---|
-| INF-1 | ELF loader | load riscv-tests and project ELFs into the memory model | segments, entry point and `tohost`/`fromhost` found; missing symbols rejected | 1 | planned |
-| INF-2 | Memory model | unit tests of the valid/ready protocol (spec 3.3) with random ready and response delays | in-order responses, one per request, no loss | 1 | planned |
-| INF-3 | HTIF exit and `write` | hello-world (pass and exit code 3), unsupported command | exit codes reported; unsupported command is fatal | 0 (Spike), 1 (harness) | in progress |
-| INF-4 | RVFI trace | decode and print packets from a stub core, with `NRET` = 1 and 2 | fields match the stub's known sequence; 2-channel packets are processed channel 0 first | 1 | planned |
+| INF-1 | ELF loader | load riscv-tests and project ELFs into the memory model | segments, entry point and `tohost`/`fromhost` found; missing symbols rejected | 1 | done |
+| INF-2 | Memory model | unit tests of the valid/ready protocol (spec 3.3) with random ready and response delays | in-order responses, one per request, no loss | 1 | done |
+| INF-3 | HTIF exit and `write` | hello-world (pass and exit code 3), unsupported command | exit codes reported; unsupported command is fatal | 0 (Spike), 1 (harness, stub core) | done |
+| INF-4 | RVFI trace | decode and print packets from a stub core, with `NRET` = 1 and 2 | fields match the stub's known sequence; 2-channel packets are processed channel 0 first | 1 | done |
 | INF-5 | Lockstep checker | stub core replaying a Spike trace, then with injected errors in each compared field (PC, insn, rd, rd value, mem addr/data/mask, trap), and in each CSR rule of spec 10.2 (wrong `rdata` under R1 and R2, wrong or legalized `wdata` and wrong `wmask` under W1, wrong trap entry value under W2, a `wmask` set by a counter increment under W3) | every injected error stops the run at the right packet with both traces printed | 1 | planned |
 | INF-6 | Sync rules S1-S8 | one directed case per rule; for S1 a plain read of `mcycle` and of `mcycleh`, a write, and `csrrs` on `mcycle` with a nonzero `rs1` (read-modify-write); plus a case where a sync is *not* allowed (a `minstret` difference) | each override logged with its rule; under S1 Spike's read value, read-modify-write result and written value match the core's with no other override; the non-allowed difference is a mismatch | 1 (S1-S4, S6), 10 (S5, S7, S8) | planned |
 | INF-7 | Spike configuration | start state, RAM size, no device tree, boot ROM, debug module or CLINT (spec 11.1) | first packet matches; `mip` reads 0 on Spike; loads from `0x0` (debug module), `0x1000` (boot ROM), `0x0200_0000` (CLINT) and the first address past RAM fault on Spike. If a fallback of spec 11.1 is needed, it is applied, checked the same way, and any excluded range is recorded here as a gap | 1 | planned |
-| INF-8 | Timeout | program that never exits | run fails at the cycle limit | 1 | planned |
+| INF-8 | Timeout | program that never exits | run fails at the cycle limit | 1 | done |
+
+INF-1 to INF-4 and INF-8 run on the stub core (decision D-025): `tb/harness/test_mem_port` for
+INF-2 and `tb/harness/tests/test_harness.py` for the rest, both from `make -C tb/harness test`.
+Each check was also seen to fail: invalid ELF files, deliberate memory model faults and protocol
+violations, broken RVFI streams (`+stub_fault=`), unsupported HTIF commands and a program
+without an exit. The project hello-world runs on the harness once a core exists (Phase 2).
 
 ### 3.2 ISA (M1 on, every core)
 

@@ -33,3 +33,23 @@ Each entry has:
   MISSING" runs the report with an empty tools folder and a minimal `PATH`, and requires
   every tool installed under the tools folder (including the Sail hash) to read `MISSING`
   and the script to exit 1. It fails on the old script and passes on the fixed one.
+
+---
+
+## 2. Memory model unit test measured requests in flight at the wrong point
+
+- **Symptom:** the first run of `tb/harness/test_mem_port` failed its coverage check for the
+  "ready 1.0, latency 1" profiles: "never 1 in flight; never 2 in flight", with all 20000
+  cycles counted as 0 in flight, although 20000 requests had completed.
+- **How found:** unit test (its own coverage check), before the test was committed.
+- **Root cause:** the requester sampled its in-flight count after consuming the cycle's
+  response but before the cycle's new request was accepted. With latency 1 each response
+  arrives in the cycle after its request, so the count was always 0 at that point. The
+  coverage check also required 2 in flight, which latency 1 cannot reach: a response always
+  frees its slot before the next acceptance.
+- **Fix:** the count is taken at the end of the cycle, after acceptance (requests in flight
+  across the clock edge), and the check requires the limit only for profiles whose latency can
+  exceed 1. Commit `tb: add RAM, memory port model and its unit test` (fixed before it was
+  committed).
+- **Regression test:** the unit test itself; its coverage line for each profile now shows the
+  counts at the clock edge (for latency 1: 20000 cycles with 1 in flight).
