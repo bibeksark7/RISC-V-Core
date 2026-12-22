@@ -131,6 +131,8 @@ std::optional<MemAccepted> MemPort::end_cycle(const MemRequest &req) {
             }
         }
         accepted = MemAccepted{req};
+        // The response presented this cycle has already been popped above, so
+        // its slot is free for this request (spec 3.3).
         if (queue_.size() > cfg_.max_outstanding) {
             fail("more than " + std::to_string(cfg_.max_outstanding) + " requests in flight");
         }

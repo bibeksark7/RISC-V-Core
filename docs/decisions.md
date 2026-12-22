@@ -463,19 +463,25 @@ shared RAM. `ready` is drawn at random at the start of each cycle, independent o
 A request is performed on the RAM in the cycle it is accepted, and its response is queued with a
 random latency and returned in request order. The model checks the core's side of the protocol
 (spec 3.3): a stalled request must stay unchanged and must not be withdrawn, at most
-`*_MAX_OUTSTANDING` requests may be in flight, addresses must be aligned (to the fetch block on
+`*_MAX_OUTSTANDING` requests may be in flight at each clock edge (a response frees its slot in the
+cycle it is presented, so a request at the limit in that cycle is accepted), addresses must be
+aligned (to the fetch block on
 the instruction port, to the access size on the data port), and write strobes must match the size
 and address. An address outside RAM is a fatal harness error, not an error response.
 
 **Alternatives.** Performing requests when their responses are returned; deriving `ready` from
-the request; driving `rsp_err` for addresses outside RAM.
+the request; driving `rsp_err` for addresses outside RAM; freeing a slot only in the cycle after
+its response.
 
 **Reason.** Performing at acceptance makes a write visible to every later request on either
 port, which is what spec 3.3 promises, without having to order the two ports' response queues
 against each other. A `ready` that does not depend on the request avoids a combinational path
 from core outputs to core inputs through the harness, so the core cannot hide a loop behind it.
 The core's PMA check stops every access outside a region before it is issued (spec section 2),
-so a request outside RAM is a core bug and the run stops at it.
+so a request outside RAM is a core bug and the run stops at it. Freeing the slot in the response
+cycle is the more permissive rule for the core: a core may use it to keep a port busy at the
+limit, or wait a cycle and avoid a combinational path from the response to the request; the
+memory accepts both.
 
 ---
 

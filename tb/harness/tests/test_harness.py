@@ -268,7 +268,8 @@ def test_memory_model_unit():
     assert lines[-1] == "ALL PASS"
     # Every deliberate model fault and every protocol violation was exercised.
     assert sum(line.startswith("PASS  checks catch") for line in lines) == 8
-    assert sum(line.startswith("PASS  model rejects") for line in lines) == 13
+    assert sum(line.startswith("PASS  model rejects") for line in lines) == 14
+    assert sum(line.startswith("PASS  model accepts") for line in lines) == 1
     assert sum(line.startswith("PASS  traffic") for line in lines) == 16
     assert sum(line.startswith("PASS  memory bounds") for line in lines) == 9
 

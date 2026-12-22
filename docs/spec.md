@@ -162,6 +162,12 @@ Both ports use the same rules:
 - The core always accepts a response in the cycle it is valid (there is no response `ready`). It
   never has more than `*_MAX_OUTSTANDING` requests in flight, so it always has room for the
   responses.
+- A request is in flight from the cycle it is accepted until the cycle its response is
+  presented. A response frees its slot in the cycle it is presented: a core at the limit may
+  issue a new request in that same cycle, and the memory accepts it if `ready` is high. The
+  limit therefore applies to the count at each clock edge, after that cycle's response and
+  acceptance. A core that avoids the combinational path from `rsp_valid` to `req_valid` waits
+  one cycle instead; both are within the protocol.
 - After a flush the core still receives the responses for requests already issued and discards
   them: a fetch response for a block requested before a redirect, and a load response for a load
   squashed after its request. A discarded response never changes state: no register write, no

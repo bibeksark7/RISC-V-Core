@@ -315,6 +315,25 @@ void expect_reject(const std::string &name, MemPortConfig cfg, const std::vector
     report(false, "model rejects " + name, "no error raised");
 }
 
+// Run `script` and expect no error; `name` describes the accepted case.
+void expect_accept(const std::string &name, MemPortConfig cfg, const std::vector<MemRequest> &script,
+                   size_t want_in_flight) {
+    Memory mem(BASE, SIZE);
+    cfg.ready_prob = 1.0;
+    MemPort port(cfg, mem, 7);
+    try {
+        for (size_t c = 0; c < script.size(); c++) {
+            port.begin_cycle(c);
+            port.end_cycle(script[c]);
+        }
+    } catch (const MemPortError &e) {
+        report(false, "model accepts " + name, e.what());
+        return;
+    }
+    report(port.in_flight() == want_in_flight, "model accepts " + name,
+           std::to_string(port.in_flight()) + " in flight after the last cycle");
+}
+
 MemRequest rd(uint32_t addr, unsigned size = 2) {
     MemRequest r;
     r.valid = true;
@@ -351,6 +370,19 @@ void part3_broken_requester() {
                   false);
     expect_reject("three requests in flight with limit 2", d, {rd(BASE), rd(BASE + 4), rd(BASE + 8)}, 1.0,
                   "more than 2 requests in flight", false);
+
+    // Latency 2, limit 2: requests in cycles 0 and 1 fill both slots; in cycle 2
+    // the first response is presented and frees its slot, so a third request in
+    // that cycle is within the limit (spec 3.3). With latency 3 nothing is
+    // presented in cycle 2 and the same script exceeds the limit.
+    MemPortConfig lat2 = d;
+    lat2.lat_min = lat2.lat_max = 2;
+    expect_accept("a request at the limit in the cycle a response frees a slot", lat2,
+                  {rd(BASE), rd(BASE + 4), rd(BASE + 8)}, 2);
+    MemPortConfig lat3 = d;
+    lat3.lat_min = lat3.lat_max = 3;
+    expect_reject("a request at the limit when no response frees a slot", lat3,
+                  {rd(BASE), rd(BASE + 4), rd(BASE + 8)}, 1.0, "more than 2 requests in flight", false);
     expect_reject("misaligned word access", d, {rd(BASE + 2, 2)}, 1.0, "not aligned to its size", false);
     expect_reject("misaligned half access", d, {rd(BASE + 1, 1)}, 1.0, "not aligned to its size", false);
     expect_reject("byte write with a word strobe", d, {wr(BASE + 1, 0, 0, 0xF)}, 1.0, "do not match size", false);

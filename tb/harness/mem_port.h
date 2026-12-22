@@ -12,6 +12,11 @@
 //      with valid && ready is accepted and performed on the memory at once,
 //      and its response is queued with a random latency in [lat_min, lat_max].
 //
+// A request is in flight from its acceptance until its response is presented.
+// A response frees its slot in the cycle it is presented, so the limit applies
+// to the count after that cycle's response and acceptance (spec 3.3): a core at
+// the limit may issue in the cycle it receives a response.
+//
 // Responses return in request order, one per request. Because requests are
 // performed at acceptance and responses are in order, a write is visible to
 // every request accepted after it, on either port (spec 3.3).
