@@ -1,4 +1,4 @@
-// Stub core for testing the harness (verification plan INF-1 to INF-4, INF-8).
+// Stub core for testing the harness (verification plan INF-1 to INF-8).
 //
 // Has the core's port list (spec section 3.2 and 10.1) but executes nothing:
 // it replays a fixed sequence of retirement records, produced from a test
@@ -16,13 +16,17 @@
 // One request is outstanding per port at a time. After the last record the
 // stub stays idle (a sequence without an exit therefore times out).
 //
-// Record format: 8 words of 32 bits.
+// Record format: 96 words of 32 bits.
 //   0 pc_rdata
 //   1 flags: [4:0] rd, [9:5] rs1, [14:10] rs2, [16:15] memory op (0 none,
 //     1 load, 2 store), [18:17] size, [19] group with the previous record,
 //     [20] trap, [31] record valid (0 ends the sequence)
 //   2 rd_wdata   3 pc_wdata   4 mem_addr   5 store data (low bits)
 //   6 rs1_rdata  7 rs2_rdata
+//   8 to 95: the RVFI CSR fields, copied to the port as they are. CSR i (in
+//     port order: mstatus, misa, mie, mtvec, mscratch, mepc, mcause, mtval,
+//     mip, mcycle, minstret), part j (0 rmask, 1 wmask, 2 rdata, 3 wdata) is
+//     the 64-bit value in words 8+8i+2j (low) and 8+8i+2j+1 (high).
 //
 // +stub_fault=<name> breaks the output on purpose, to show that the harness
 // stream checks and the trace comparison catch it:
@@ -30,6 +34,13 @@
 //   channel_gap  (NRET = 2) the first single packet from order 4 on retires
 //                in channel 1 with channel 0 empty
 //   rd_flip      the packet with order 2 reports rd_wdata with bit 0 flipped
+//
+// +stub_inject=<field> +stub_inject_order=<n> +stub_inject_xor=<hex> flips
+// the bits <hex> of one RVFI field in the packet with order <n>, to show that
+// the lockstep checker catches it (verification plan INF-5). Fields: 0 insn,
+// 1 trap, 2 rd_addr, 3 rd_wdata, 4 pc_rdata, 5 pc_wdata, 6 mem_addr,
+// 7 mem_rmask, 8 mem_wmask, 9 mem_rdata, 10 mem_wdata, and 16+4i+j for CSR i,
+// part j (numbered as in the record format).
 //
 // Testbench only: not synthesizable ($readmemh from a plusarg path).
 module stub_core #(
@@ -126,7 +137,9 @@ module stub_core #(
     output logic [64*NRET-1:0] o_rvfi_csr_minstret_wdata
 );
 
-    localparam int ENTRY_WORDS = 8;
+    localparam int ENTRY_WORDS = 96;
+    localparam int NUM_CSRS = 11;
+    localparam int CSR_WORD0 = 8;
     localparam int SEL_W = (FETCH_WIDTH > 1) ? $clog2(FETCH_WIDTH) : 1;
     localparam logic [31:0] BLOCK_MASK = ~(32'(FETCH_WIDTH * 4) - 32'd1);
     localparam logic [1:0] OP_LOAD = 2'd1, OP_STORE = 2'd2;
@@ -160,19 +173,31 @@ module stub_core #(
         logic [3:0]  mem_wmask;
         logic [31:0] mem_rdata;
         logic [31:0] mem_wdata;
+        logic [NUM_CSRS-1:0][3:0][63:0] csr;
     } pkt_t;
 
     // ------------------------------------------------------------ sequence
 
     logic [31:0] seq_mem[SEQ_MAX*ENTRY_WORDS];
     int          fault_sel;
+    int          inject_field;
+    logic [63:0] inject_order;
+    logic [63:0] inject_xor;
 
     initial begin : load_seq
         string path;
         string fault;
         for (int i = 0; i < SEQ_MAX * ENTRY_WORDS; i++) seq_mem[i] = '0;
-        fault_sel = FAULT_NONE;
+        fault_sel    = FAULT_NONE;
+        inject_field = -1;
+        inject_order = '0;
+        inject_xor   = '0;
         if ($value$plusargs("stub_seq=%s", path) == 0) $fatal(1, "stub_core: +stub_seq=<file> is required");
+        if ($value$plusargs("stub_inject=%d", inject_field) != 0) begin
+            if ($value$plusargs("stub_inject_order=%d", inject_order) == 0 ||
+                $value$plusargs("stub_inject_xor=%h", inject_xor) == 0)
+                $fatal(1, "stub_core: +stub_inject needs +stub_inject_order and +stub_inject_xor");
+        end
         $readmemh(path, seq_mem);
         if ($value$plusargs("stub_fault=%s", fault) != 0) begin
             if (fault == "order_skip") fault_sel = FAULT_ORDER_SKIP;
@@ -243,6 +268,11 @@ module stub_core #(
         cur_pkt.pc_wdata  = rec(idx_q, 3);
         cur_pkt.rs1_rdata = rec(idx_q, 6);
         cur_pkt.rs2_rdata = rec(idx_q, 7);
+        for (int i = 0; i < NUM_CSRS; i++) begin
+            for (int j = 0; j < 4; j++) begin
+                cur_pkt.csr[i][j] = {rec(idx_q, CSR_WORD0 + 8 * i + 2 * j + 1), rec(idx_q, CSR_WORD0 + 8 * i + 2 * j)};
+            end
+        end
         if (cur_op == OP_LOAD) begin
             cur_pkt.mem_addr  = cur_mem_addr;
             cur_pkt.mem_rmask = cur_mask;
@@ -292,6 +322,28 @@ module stub_core #(
         r.order = order;
         if (fault == FAULT_ORDER_SKIP && order == 64'd3) r.order = 64'd4;
         if (fault == FAULT_RD_FLIP && order == 64'd2) r.rd_wdata = p.rd_wdata ^ 32'd1;
+        if (inject_field >= 0 && order == inject_order) begin
+            case (inject_field)
+                0:  r.insn = p.insn ^ inject_xor[31:0];
+                1:  r.trap = p.trap ^ inject_xor[0];
+                2:  r.rd_addr = p.rd_addr ^ inject_xor[4:0];
+                3:  r.rd_wdata = p.rd_wdata ^ inject_xor[31:0];
+                4:  r.pc_rdata = p.pc_rdata ^ inject_xor[31:0];
+                5:  r.pc_wdata = p.pc_wdata ^ inject_xor[31:0];
+                6:  r.mem_addr = p.mem_addr ^ inject_xor[31:0];
+                7:  r.mem_rmask = p.mem_rmask ^ inject_xor[3:0];
+                8:  r.mem_wmask = p.mem_wmask ^ inject_xor[3:0];
+                9:  r.mem_rdata = p.mem_rdata ^ inject_xor[31:0];
+                10: r.mem_wdata = p.mem_wdata ^ inject_xor[31:0];
+                default: begin
+                    for (int i = 0; i < NUM_CSRS; i++) begin
+                        for (int j = 0; j < 4; j++) begin
+                            if (inject_field == 16 + 4 * i + j) r.csr[i][j] = p.csr[i][j] ^ inject_xor;
+                        end
+                    end
+                end
+            endcase
+        end
         return r;
     endfunction
 
@@ -416,58 +468,68 @@ module stub_core #(
         assign o_rvfi_mem_wmask[4*c+:4]     = out_q[c].mem_wmask;
         assign o_rvfi_mem_rdata[32*c+:32]   = out_q[c].mem_rdata;
         assign o_rvfi_mem_wdata[32*c+:32]   = out_q[c].mem_wdata;
+
+        assign o_rvfi_csr_mstatus_rmask[32*c+:32]  = out_q[c].csr[0][0][31:0];
+        assign o_rvfi_csr_mstatus_wmask[32*c+:32]  = out_q[c].csr[0][1][31:0];
+        assign o_rvfi_csr_mstatus_rdata[32*c+:32]  = out_q[c].csr[0][2][31:0];
+        assign o_rvfi_csr_mstatus_wdata[32*c+:32]  = out_q[c].csr[0][3][31:0];
+        assign o_rvfi_csr_misa_rmask[32*c+:32]     = out_q[c].csr[1][0][31:0];
+        assign o_rvfi_csr_misa_wmask[32*c+:32]     = out_q[c].csr[1][1][31:0];
+        assign o_rvfi_csr_misa_rdata[32*c+:32]     = out_q[c].csr[1][2][31:0];
+        assign o_rvfi_csr_misa_wdata[32*c+:32]     = out_q[c].csr[1][3][31:0];
+        assign o_rvfi_csr_mie_rmask[32*c+:32]      = out_q[c].csr[2][0][31:0];
+        assign o_rvfi_csr_mie_wmask[32*c+:32]      = out_q[c].csr[2][1][31:0];
+        assign o_rvfi_csr_mie_rdata[32*c+:32]      = out_q[c].csr[2][2][31:0];
+        assign o_rvfi_csr_mie_wdata[32*c+:32]      = out_q[c].csr[2][3][31:0];
+        assign o_rvfi_csr_mtvec_rmask[32*c+:32]    = out_q[c].csr[3][0][31:0];
+        assign o_rvfi_csr_mtvec_wmask[32*c+:32]    = out_q[c].csr[3][1][31:0];
+        assign o_rvfi_csr_mtvec_rdata[32*c+:32]    = out_q[c].csr[3][2][31:0];
+        assign o_rvfi_csr_mtvec_wdata[32*c+:32]    = out_q[c].csr[3][3][31:0];
+        assign o_rvfi_csr_mscratch_rmask[32*c+:32] = out_q[c].csr[4][0][31:0];
+        assign o_rvfi_csr_mscratch_wmask[32*c+:32] = out_q[c].csr[4][1][31:0];
+        assign o_rvfi_csr_mscratch_rdata[32*c+:32] = out_q[c].csr[4][2][31:0];
+        assign o_rvfi_csr_mscratch_wdata[32*c+:32] = out_q[c].csr[4][3][31:0];
+        assign o_rvfi_csr_mepc_rmask[32*c+:32]     = out_q[c].csr[5][0][31:0];
+        assign o_rvfi_csr_mepc_wmask[32*c+:32]     = out_q[c].csr[5][1][31:0];
+        assign o_rvfi_csr_mepc_rdata[32*c+:32]     = out_q[c].csr[5][2][31:0];
+        assign o_rvfi_csr_mepc_wdata[32*c+:32]     = out_q[c].csr[5][3][31:0];
+        assign o_rvfi_csr_mcause_rmask[32*c+:32]   = out_q[c].csr[6][0][31:0];
+        assign o_rvfi_csr_mcause_wmask[32*c+:32]   = out_q[c].csr[6][1][31:0];
+        assign o_rvfi_csr_mcause_rdata[32*c+:32]   = out_q[c].csr[6][2][31:0];
+        assign o_rvfi_csr_mcause_wdata[32*c+:32]   = out_q[c].csr[6][3][31:0];
+        assign o_rvfi_csr_mtval_rmask[32*c+:32]    = out_q[c].csr[7][0][31:0];
+        assign o_rvfi_csr_mtval_wmask[32*c+:32]    = out_q[c].csr[7][1][31:0];
+        assign o_rvfi_csr_mtval_rdata[32*c+:32]    = out_q[c].csr[7][2][31:0];
+        assign o_rvfi_csr_mtval_wdata[32*c+:32]    = out_q[c].csr[7][3][31:0];
+        assign o_rvfi_csr_mip_rmask[32*c+:32]      = out_q[c].csr[8][0][31:0];
+        assign o_rvfi_csr_mip_wmask[32*c+:32]      = out_q[c].csr[8][1][31:0];
+        assign o_rvfi_csr_mip_rdata[32*c+:32]      = out_q[c].csr[8][2][31:0];
+        assign o_rvfi_csr_mip_wdata[32*c+:32]      = out_q[c].csr[8][3][31:0];
+        assign o_rvfi_csr_mcycle_rmask[64*c+:64]   = out_q[c].csr[9][0];
+        assign o_rvfi_csr_mcycle_wmask[64*c+:64]   = out_q[c].csr[9][1];
+        assign o_rvfi_csr_mcycle_rdata[64*c+:64]   = out_q[c].csr[9][2];
+        assign o_rvfi_csr_mcycle_wdata[64*c+:64]   = out_q[c].csr[9][3];
+        assign o_rvfi_csr_minstret_rmask[64*c+:64] = out_q[c].csr[10][0];
+        assign o_rvfi_csr_minstret_wmask[64*c+:64] = out_q[c].csr[10][1];
+        assign o_rvfi_csr_minstret_rdata[64*c+:64] = out_q[c].csr[10][2];
+        assign o_rvfi_csr_minstret_wdata[64*c+:64] = out_q[c].csr[10][3];
+
+        // The 32-bit CSRs leave the high half of their record fields unused.
+        /* verilator lint_off UNUSEDSIGNAL */
+        logic [8:0][3:0][31:0] csr_hi_unused;
+        /* verilator lint_on UNUSEDSIGNAL */
+        for (genvar i = 0; i < 9; i++) begin : g_csr_hi
+            for (genvar j = 0; j < 4; j++) begin : g_part
+                assign csr_hi_unused[i][j] = out_q[c].csr[i][j][63:32];
+            end
+        end
     end
 
-    // The stub has no CSRs: every RVFI CSR field is zero.
-    assign o_rvfi_csr_mstatus_rmask = '0;
-    assign o_rvfi_csr_mstatus_wmask = '0;
-    assign o_rvfi_csr_mstatus_rdata = '0;
-    assign o_rvfi_csr_mstatus_wdata = '0;
-    assign o_rvfi_csr_misa_rmask = '0;
-    assign o_rvfi_csr_misa_wmask = '0;
-    assign o_rvfi_csr_misa_rdata = '0;
-    assign o_rvfi_csr_misa_wdata = '0;
-    assign o_rvfi_csr_mie_rmask = '0;
-    assign o_rvfi_csr_mie_wmask = '0;
-    assign o_rvfi_csr_mie_rdata = '0;
-    assign o_rvfi_csr_mie_wdata = '0;
-    assign o_rvfi_csr_mtvec_rmask = '0;
-    assign o_rvfi_csr_mtvec_wmask = '0;
-    assign o_rvfi_csr_mtvec_rdata = '0;
-    assign o_rvfi_csr_mtvec_wdata = '0;
-    assign o_rvfi_csr_mscratch_rmask = '0;
-    assign o_rvfi_csr_mscratch_wmask = '0;
-    assign o_rvfi_csr_mscratch_rdata = '0;
-    assign o_rvfi_csr_mscratch_wdata = '0;
-    assign o_rvfi_csr_mepc_rmask = '0;
-    assign o_rvfi_csr_mepc_wmask = '0;
-    assign o_rvfi_csr_mepc_rdata = '0;
-    assign o_rvfi_csr_mepc_wdata = '0;
-    assign o_rvfi_csr_mcause_rmask = '0;
-    assign o_rvfi_csr_mcause_wmask = '0;
-    assign o_rvfi_csr_mcause_rdata = '0;
-    assign o_rvfi_csr_mcause_wdata = '0;
-    assign o_rvfi_csr_mtval_rmask = '0;
-    assign o_rvfi_csr_mtval_wmask = '0;
-    assign o_rvfi_csr_mtval_rdata = '0;
-    assign o_rvfi_csr_mtval_wdata = '0;
-    assign o_rvfi_csr_mip_rmask = '0;
-    assign o_rvfi_csr_mip_wmask = '0;
-    assign o_rvfi_csr_mip_rdata = '0;
-    assign o_rvfi_csr_mip_wdata = '0;
-    assign o_rvfi_csr_mcycle_rmask = '0;
-    assign o_rvfi_csr_mcycle_wmask = '0;
-    assign o_rvfi_csr_mcycle_rdata = '0;
-    assign o_rvfi_csr_mcycle_wdata = '0;
-    assign o_rvfi_csr_minstret_rmask = '0;
-    assign o_rvfi_csr_minstret_wmask = '0;
-    assign o_rvfi_csr_minstret_rdata = '0;
-    assign o_rvfi_csr_minstret_wdata = '0;
-
-    // Inputs the stub does not use: bus errors never occur (the harness stops
-    // instead, spec section 2), interrupts are tied off until M4, and the
-    // record flag bits above bit 20 other than bit 31 are reserved. The group
-    // flag (bit 19) is read from the next record only.
+    // Inputs and bits the stub does not use: bus errors never occur (the
+    // harness stops instead, spec section 2), interrupts are tied off until
+    // M4, the record flag bits above bit 20 other than bit 31 are reserved, and
+    // the group flag (bit 19) is read from the next record only. The 32-bit
+    // CSRs use the low half of their 64-bit record fields.
     /* verilator lint_off UNUSEDSIGNAL */
     logic unused_ok;
     assign unused_ok = &{1'b0, i_imem_rsp_err, i_dmem_rsp_err, i_irq_m_soft, i_irq_m_timer, i_irq_m_ext,
