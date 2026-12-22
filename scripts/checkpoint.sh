@@ -157,11 +157,22 @@ harness_tests() {
     make -s -C tb/harness test JOBS=2 PYTHON="$PROJECT_VENV/bin/python"
 }
 
-# lockstep_checker_tested: the Spike lockstep checker catches injected
-# mismatches. Built in Phase 1 batch 2b; until then this check fails.
+# lockstep_checker_tested: the Spike lockstep checker catches every injected
+# mismatch (verification plan INF-5) and its sync rule and Spike configuration
+# tests pass (INF-6, INF-7). Runs after harness_tests, which builds the
+# harness. Every row of the injection table must be PASS.
 lockstep_checker_tested() {
-    echo "the lockstep checker (Phase 1 batch 2b) is not built yet"
-    return 1
+    local table=build/harness/cosim_injections.txt rows missed
+    rm -f "$table"
+    "$PROJECT_VENV/bin/python" -m pytest -q -p no:cacheprovider tb/harness/tests/test_cosim.py || return 1
+    if [[ ! -s "$table" ]]; then
+        echo "no injection results in $table"
+        return 1
+    fi
+    rows="$(tail -n +2 "$table" | wc -l)"
+    missed="$(tail -n +2 "$table" | grep -vc ' PASS$' || true)"
+    echo "$rows injected errors, $missed not caught at the injected packet"
+    [[ "$rows" -gt 0 && "$missed" -eq 0 ]]
 }
 
 # ----------------------------------------------------------------- phases
