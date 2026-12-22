@@ -121,3 +121,19 @@ Each entry has:
 - **Regression test:** the CI harness job builds Spike from a fresh clone whenever the script
   changes (the cache key is the script's hash); the fixed script was also run from an empty tools
   directory on the developer machine.
+
+---
+
+## 7. CI tool cache keys did not include the runner image
+
+- **Symptom:** in the first passing run of the CI harness job, the cache keys were
+  `verilator-Linux--<hash>` and `spike-Linux--<hash>`: the runner image part was empty.
+- **How found:** reading the CI log of that run.
+- **Root cause:** the keys used `${{ env.ImageOS }}`. `ImageOS` is set in the runner's shell
+  environment, not in the workflow's `env` context, so the expression was empty. A runner image
+  with different system libraries would have restored tools built against the old ones
+  (decision D-031 requires the key to change with the image).
+- **Fix:** a step reads `ImageOS` from the shell, fails if it is empty, and passes it to both
+  cache keys as a step output.
+- **Regression test:** the step fails the job if `ImageOS` is missing; the key printed in the CI
+  log names the image.

@@ -73,19 +73,27 @@ jobs:
 
       # The tool builds are cached; the keys change when a build script (and
       # so the pinned version) changes, or when the runner image changes.
+      # ImageOS (for example ubuntu24) is set in the runner's shell, not in the
+      # env context, so it is passed to the cache keys through a step output.
+      - name: Runner image
+        id: image
+        run: |
+          test -n "${ImageOS:-}" || { echo "ImageOS is not set" >&2; exit 1; }
+          echo "os=$ImageOS" >> "$GITHUB_OUTPUT"
+
       - name: Cache Verilator
         id: cache-verilator
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.TOOLS_DIR }}/verilator
-          key: verilator-${{ runner.os }}-${{ env.ImageOS }}-${{ hashFiles('scripts/build_verilator.sh') }}
+          key: verilator-${{ runner.os }}-${{ steps.image.outputs.os }}-${{ hashFiles('scripts/build_verilator.sh') }}
 
       - name: Cache Spike
         id: cache-spike
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.TOOLS_DIR }}/spike
-          key: spike-${{ runner.os }}-${{ env.ImageOS }}-${{ hashFiles('scripts/build_spike.sh') }}
+          key: spike-${{ runner.os }}-${{ steps.image.outputs.os }}-${{ hashFiles('scripts/build_spike.sh') }}
 
       - name: Build Verilator (pinned release)
         run: scripts/build_verilator.sh
