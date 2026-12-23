@@ -17,6 +17,6 @@ CFLAGS := -march=rv32im_zicsr_zifencei -mabi=ilp32 -static -nostdlib -nostartfil
 .PHONY: all
 all: $(PROGRAMS:%=$(BUILD)/%.elf)
 
-$(BUILD)/%.elf: %.S test_macros.h $(ROOT)/sw/common/link.ld Makefile
+$(BUILD)/%.elf: %.S test_macros.h trap_macros.h $(ROOT)/sw/common/link.ld Makefile
 	@mkdir -p $(@D)
 	$(CROSS)gcc $(CFLAGS) -o $@ $<
