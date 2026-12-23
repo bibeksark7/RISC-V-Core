@@ -87,7 +87,7 @@ used in simulation, by OpenSBI in M4, and on the FPGA boards.
 
 | Region | Base | Size (default) | Attributes | Present |
 |---|---|---|---|---|
-| RAM | `0x8000_0000` | `RAM_BYTES` = 16 MiB (simulation) | read, write, execute, cacheable (M3) | M1 on |
+| RAM | `0x8000_0000` | 16 MiB (simulation: `RAM_BYTES`, section 11.5) | read, write, execute, cacheable (M3) | M1 on |
 | CLINT | `0x0200_0000` | 64 KiB | read, write, I/O | M4 |
 | PLIC | `0x0C00_0000` | 64 MiB | read, write, I/O | M4 |
 | UART (16550) | `0x1000_0000` | 4 KiB | read, write, I/O | FPGA builds; M4 in simulation |
@@ -129,7 +129,7 @@ project's naming rules (`i_`/`o_` prefixes).
 | `NUM_HPM` | 6 / see 5.2 | implemented custom counters, `mhpmcounter3` up |
 | `PMA_REGIONS` | 1 | number of regions in the PMA table (section 2) |
 | `PMA_BASE` | `32'h8000_0000` | region base addresses, `logic [PMA_REGIONS-1:0][31:0]`, region 0 in the low bits |
-| `PMA_SIZE` | `RAM_BYTES` | region sizes in bytes, same type |
+| `PMA_SIZE` | `32'h0100_0000` | region sizes in bytes, same type (16 MiB). The simulation top level overrides it with its own `RAM_BYTES` parameter (section 11.5) |
 | `PMA_ATTR` | `4'b0111` | region attributes, `logic [PMA_REGIONS-1:0][3:0]`: bit 0 read, bit 1 write, bit 2 execute, bit 3 I/O |
 | `IMEM_MAX_OUTSTANDING`, `DMEM_MAX_OUTSTANDING` | 2 | requests in flight per port |
 
