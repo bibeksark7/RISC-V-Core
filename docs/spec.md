@@ -127,7 +127,10 @@ project's naming rules (`i_`/`o_` prefixes).
 | `NRET` | 1 / 2 | RVFI retire channels (equals commit width) |
 | `RVFI_EN` | 1 | 1: drive the RVFI port; 0: tie it to zero and remove its logic (FPGA builds) |
 | `NUM_HPM` | 6 / see 5.2 | implemented custom counters, `mhpmcounter3` up |
-| `PMA_*` | section 2 | region bases, sizes and permissions |
+| `PMA_REGIONS` | 1 | number of regions in the PMA table (section 2) |
+| `PMA_BASE` | `32'h8000_0000` | region base addresses, `logic [PMA_REGIONS-1:0][31:0]`, region 0 in the low bits |
+| `PMA_SIZE` | `RAM_BYTES` | region sizes in bytes, same type |
+| `PMA_ATTR` | `4'b0111` | region attributes, `logic [PMA_REGIONS-1:0][3:0]`: bit 0 read, bit 1 write, bit 2 execute, bit 3 I/O |
 | `IMEM_MAX_OUTSTANDING`, `DMEM_MAX_OUTSTANDING` | 2 | requests in flight per port |
 
 Out-of-order sizes are listed in section 8.1.
@@ -741,7 +744,7 @@ simulation.
 | `--trace FILE` | none | write every RVFI packet to FILE (format below) |
 | `--max-cycles N` | 1000000 | cycle limit; reaching it ends the run with status 2 |
 | `--seed N` | 1 | seed of the memory models' random ready and latency |
-| `--ram-bytes N` | 16 MiB | RAM size, for the core and for Spike; a multiple of 4096 with co-simulation |
+| `--ram-bytes N` | the build's `RAM_BYTES` (16 MiB) | RAM size of the memory model and of Spike; a multiple of 4096 with co-simulation. A core with a PMA table has its RAM size fixed when it is built, so for such a build any other value is an error (decision D-033). The stub core has no PMA table and accepts any size |
 | `--imem-ready P`, `--dmem-ready P` | 0.7 | probability that a port's `ready` is high in a cycle |
 | `--imem-lat MIN:MAX`, `--dmem-lat MIN:MAX` | 1:4 | response latency range in cycles |
 | `--load-only` | | load the ELF, print its entry point, HTIF words and segments, and exit |

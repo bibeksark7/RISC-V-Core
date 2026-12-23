@@ -632,3 +632,20 @@ extension is implemented. The privileged specification asks for the bits of the 
 instruction in `mtval`, and riscv-formal requires the upper bits of `rvfi_insn` to be zero for a
 shorter instruction. Spike reports 16 bits for both. Following them costs a 16-bit mask, and the
 checker keeps comparing both fields without an exception.
+
+---
+
+## D-033: PMA table parameters; the harness takes the RAM size from the build
+
+**Decision.** The PMA table is set by four core parameters: `PMA_REGIONS`, and the packed arrays
+`PMA_BASE`, `PMA_SIZE` and `PMA_ATTR` (read, write, execute, I/O). The simulation top level has a
+`RAM_BYTES` parameter that sets the size of the RAM region, and the harness is compiled with the
+same value. For a core with a PMA table, the harness rejects a `--ram-bytes` that differs from it.
+
+**Alternatives.** A run-time input to the core for the RAM size; keeping `--ram-bytes` free and
+trusting the user to match it.
+
+**Reason.** Packed arrays work as parameters in every tool the project uses. The core's table is
+fixed at elaboration, as in hardware. If the memory model and Spike used another size, an access
+between the two limits would fault on one side only, and the mismatch would look like a core bug.
+Rejecting the option makes the cause visible at once.
