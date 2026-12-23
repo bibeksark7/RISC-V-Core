@@ -11,7 +11,9 @@ module fetch_sva #(
     input logic        clk,
     input logic        rst,
     input logic        i_redirect,
-    input logic [31:0] i_redirect_pc,
+    /* verilator lint_off UNUSEDSIGNAL */
+    input logic [31:0] i_redirect_pc,  // only its alignment is checked
+    /* verilator lint_on UNUSEDSIGNAL */
     input logic        o_req_valid,
     input logic        i_req_ready,
     input logic [31:0] o_req_addr,

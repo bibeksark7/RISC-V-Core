@@ -51,6 +51,9 @@
 #ifndef HARNESS_FETCH_WIDTH
 #error "HARNESS_FETCH_WIDTH must match the FETCH_WIDTH parameter of the build"
 #endif
+#ifndef HARNESS_RVFI
+#error "HARNESS_RVFI must match the RVFI_EN parameter of the build"
+#endif
 #ifndef HARNESS_RAM_BYTES
 #error "HARNESS_RAM_BYTES must match the RAM_BYTES parameter of the build"
 #endif
@@ -65,6 +68,8 @@ constexpr bool FIXED_RAM = true;
 #else
 constexpr bool FIXED_RAM = false;
 #endif
+// Without an RVFI port there are no packets to compare or to trace (spec 11.5).
+constexpr bool HAS_RVFI = HARNESS_RVFI != 0;
 constexpr uint32_t RESET_PC = 0x80000000u;
 constexpr unsigned RESET_CYCLES = 4;
 // Longest wait for the packet of the exit store after its write (spec 6).
@@ -221,6 +226,9 @@ Options parse_args(int argc, char **argv) {
         bad_option("--ram-bytes " + std::to_string(o.ram_bytes) + " differs from the core's RAM size, " +
                    std::to_string(BUILD_RAM_BYTES) + "; build the harness with RAM_BYTES=" +
                    std::to_string(o.ram_bytes));
+    }
+    if (!HAS_RVFI && (o.cosim || !o.trace.empty())) {
+        bad_option("this build has no RVFI port (RVFI_EN = 0); run it with --no-cosim and without --trace");
     }
     if (o.cosim && o.ram_bytes % 4096 != 0) {
         bad_option("--ram-bytes must be a multiple of 4096 with co-simulation (Spike's page size)");
@@ -470,14 +478,14 @@ int run(const Options &opt, int argc, char **argv) {
                     tohost_packets++;
                 }
             }
-        } catch (const MemPortError &e) {
-            return report_error(e.what());
-        } catch (const RvfiStreamError &e) {
-            // Complete the clock edge, so that an assertion that fails there
-            // prints its message too (spec 11.5).
+        } catch (const std::runtime_error &e) {
+            // A memory protocol or RVFI stream error. Complete the clock edge,
+            // so that an assertion that fails there prints its message too
+            // (spec 11.5).
             top->clk = 1;
             top->eval();
-            return report_error(std::string("RVFI: ") + e.what());
+            const bool rvfi = dynamic_cast<const RvfiStreamError *>(&e) != nullptr;
+            return report_error((rvfi ? "RVFI: " : "") + std::string(e.what()));
         }
 
         top->clk = 1;
@@ -490,7 +498,7 @@ int run(const Options &opt, int argc, char **argv) {
             return report_error(std::string("HTIF: ") + htif.error());
         }
         if (htif.state() == Htif::State::Exited) {
-            if (tohost_packets >= tohost_writes) {
+            if (!HAS_RVFI || tohost_packets >= tohost_writes) {
                 cycle++;
                 break;
             }

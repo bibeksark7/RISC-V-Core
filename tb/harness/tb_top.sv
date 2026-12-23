@@ -6,6 +6,10 @@
 // the RVFI port as rvfi_* (spec section 10.1: inside the core the RVFI ports
 // carry the o_ prefix, and the harness connects them to the standard names).
 //
+// RVFI_EN = 0 builds a core that has this parameter (built with
+// +define+CORE_HAS_RVFI_EN) without its RVFI port; assertion SVA-3 then checks
+// that the port stays 0.
+//
 // RAM_BYTES is the RAM size the harness is built with. A core with a PMA table
 // (built with +define+CORE_HAS_PMA) gets it as the size of its RAM region, the
 // only region in simulation; the other PMA parameters keep their defaults.
@@ -20,6 +24,7 @@
 module tb_top #(
     parameter int NRET        = 1,
     parameter int FETCH_WIDTH = 1,
+    parameter int RVFI_EN     = 1,
     // Not used by a core without a PMA table.
     /* verilator lint_off UNUSEDPARAM */
     parameter logic [31:0] RAM_BYTES = 32'h0100_0000
@@ -117,6 +122,9 @@ module tb_top #(
     `CORE_MODULE #(
 `ifdef CORE_HAS_PMA
         .PMA_SIZE   (RAM_BYTES),
+`endif
+`ifdef CORE_HAS_RVFI_EN
+        .RVFI_EN    (RVFI_EN),
 `endif
         .NRET       (NRET),
         .FETCH_WIDTH(FETCH_WIDTH)

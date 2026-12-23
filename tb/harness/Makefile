@@ -1,16 +1,17 @@
 # Test harness build.
 #
-#   make -C tb/harness              build the harness for the stub core (NRET 1 and 2)
-#                                   and the memory model unit test
-#   make -C tb/harness lint         lint the simulation top and the core with Verilator
+#   make -C tb/harness              build every harness variant and the memory model
+#                                   unit test
+#   make -C tb/harness lint         lint the simulation top with the core of each variant
 #   make -C tb/harness test         build, then run the harness tests (pytest)
 #   make -C tb/harness spike_exec   build the program that runs single
 #                                   instructions on Spike (used by tb/unit)
 #
 # Each harness variant is $(BUILD)/<variant>/Vtb. The C++ files that do not
-# depend on the variant are compiled once, into $(BUILD)/obj. RAM_BYTES is the
-# RAM size of the build (spec 11.5). The core is chosen with
-# CORE (module name) and CORE_SRCS (its sources); the default is the stub core.
+# depend on the variant are compiled once, into $(OBJ). RAM_BYTES is the
+# RAM size of the build (spec 11.5). VARIANTS lists the variants and RTL is the
+# folder with the core's sources; the mutant tests (tests/test_core.py) build one
+# variant from a changed copy of it into another BUILD folder.
 # At most JOBS jobs run in parallel (default 2), one per variant or C++ file. PYTHON is
 # the interpreter with the project's requirements (default: the .venv folder).
 # SPIKE_DIR is the Spike installation the harness links for co-simulation
@@ -18,6 +19,8 @@
 
 ROOT      := $(abspath ../..)
 BUILD     ?= $(ROOT)/build/harness
+OBJ       ?= $(ROOT)/build/harness/obj
+RTL       ?= $(ROOT)/rtl
 VERILATOR ?= verilator
 CXX       ?= g++
 JOBS      ?= 2
@@ -29,15 +32,24 @@ PYTHON    ?= $(ROOT)/.venv/bin/python
 TOOLS_DIR ?= $(HOME)/tools
 SPIKE_DIR ?= $(TOOLS_DIR)/spike
 
-CORE      ?= stub_core
-CORE_SRCS ?= stub/stub_core.sv
+# Sources of each core, with the assertions bound to its blocks. Packages first.
+SRCS_stub_core    := stub/stub_core.sv
+SRCS_inorder_core := $(addprefix $(RTL)/,common/core_pkg.sv common/alu.sv common/branch_compare.sv \
+    common/decoder.sv common/load_align.sv common/muldiv.sv common/pma_check.sv common/store_align.sv \
+    priv/csr_file.sv inorder/fetch_unit.sv inorder/regfile.sv inorder/rvfi_port.sv \
+    inorder/inorder_core.sv) $(addprefix ../sva/,fetch_sva.sv bind_fetch_unit.sv dmem_sva.sv \
+    inorder_sva.sv bind_inorder_core.sv)
+
+# Reuses compiled objects of Verilator's runtime, which are most of a build.
+export OBJCACHE := $(ROOT)/tb/unit/cached_compile.sh
+export UNIT_OBJECT_CACHE ?= $(ROOT)/build/harness/object_cache
 
 # Assertions bound to the simulation top level.
-SVA_SRCS := $(addprefix ../sva/,irq_sva.sv rvfi_sva.sv bind_tb_top.sv)
+SVA_SRCS := $(addprefix ../sva/,irq_sva.sv rvfi_sva.sv rvfi_off_sva.sv bind_tb_top.sv)
 
 RAM_BYTES ?= 16777216
 
-SHARED_OBJS  := $(addprefix $(BUILD)/obj/,cosim.o elf_loader.o htif.o mem_port.o memory.o rvfi.o spike_model.o)
+SHARED_OBJS  := $(addprefix $(OBJ)/,cosim.o elf_loader.o htif.o mem_port.o memory.o rvfi.o spike_model.o)
 HARNESS_HDRS := $(wildcard *.h)
 CXXWARN      := -Wall -Wextra -Werror
 # Spike's headers are included as system headers: the warning flags apply to
@@ -45,35 +57,43 @@ CXXWARN      := -Wall -Wextra -Werror
 SPIKE_CFLAGS := -isystem $(SPIKE_DIR)/include
 SPIKE_LIBS   := -L$(SPIKE_DIR)/lib -Wl,-rpath,$(SPIKE_DIR)/lib -lriscv -lfesvr -ldisasm -lsoftfloat -ldl -lpthread
 
-# variant name, NRET, FETCH_WIDTH, and whether the core has a PMA table, which
-# fixes its RAM size (pma) or not (nopma). stub-fixed-ram is the stub core
-# built as if it had one, to test the harness's RAM size check.
-VARIANTS := stub-nret1:1:1:nopma stub-nret2:2:2:nopma stub-fixed-ram:1:1:pma
+# variant name, core, NRET, FETCH_WIDTH, whether the core has a PMA table, which
+# fixes its RAM size (pma) or not (nopma), and whether it is built with its RVFI
+# port (rvfi) or with RVFI_EN = 0 (norvfi). stub-fixed-ram is the stub core
+# built as if it had a PMA table, to test the harness's RAM size check.
+VARIANTS ?= stub-nret1:stub_core:1:1:nopma:rvfi stub-nret2:stub_core:2:2:nopma:rvfi \
+    stub-fixed-ram:stub_core:1:1:pma:rvfi \
+    inorder:inorder_core:1:1:pma:rvfi inorder-norvfi:inorder_core:1:1:pma:norvfi
 
-name = $(word 1,$(subst :, ,$(1)))
-nret = $(word 2,$(subst :, ,$(1)))
-fw   = $(word 3,$(subst :, ,$(1)))
-pma  = $(filter pma,$(word 4,$(subst :, ,$(1))))
+name   = $(word 1,$(subst :, ,$(1)))
+core   = $(word 2,$(subst :, ,$(1)))
+nret   = $(word 3,$(subst :, ,$(1)))
+fw     = $(word 4,$(subst :, ,$(1)))
+pma    = $(filter pma,$(word 5,$(subst :, ,$(1))))
+norvfi = $(filter norvfi,$(word 6,$(subst :, ,$(1))))
+srcs   = $(SRCS_$(call core,$(1)))
 
 # Verilator options that select the core and its parameters for a variant.
 vopts = --top-module tb_top -GNRET=$(call nret,$(1)) -GFETCH_WIDTH=$(call fw,$(1)) \
-    -GRAM_BYTES=$(RAM_BYTES) +define+CORE_MODULE=$(CORE) $(if $(call pma,$(1)),+define+CORE_HAS_PMA)
+    -GRAM_BYTES=$(RAM_BYTES) +define+CORE_MODULE=$(call core,$(1)) \
+    $(if $(call pma,$(1)),+define+CORE_HAS_PMA) \
+    $(if $(call norvfi,$(1)),+define+CORE_HAS_RVFI_EN -GRVFI_EN=0)
 
 .PHONY: all lint test clean spike_exec
 all: $(foreach v,$(VARIANTS),$(BUILD)/$(call name,$(v))/Vtb) $(BUILD)/test_mem_port
 
-$(BUILD)/obj/%.o: %.cpp $(HARNESS_HDRS) Makefile
+$(OBJ)/%.o: %.cpp $(HARNESS_HDRS) Makefile
 	mkdir -p $(@D)
 	$(CXX) -std=c++17 -O2 $(CXXWARN) $(SPIKE_CFLAGS) -c -o $@ $<
 
 define variant_rule
-$(BUILD)/$(call name,$(1))/Vtb: main.cpp $(HARNESS_HDRS) $(SHARED_OBJS) tb_top.sv $(CORE_SRCS) $(SVA_SRCS) Makefile
+$(BUILD)/$(call name,$(1))/Vtb: main.cpp $(HARNESS_HDRS) $(SHARED_OBJS) tb_top.sv $(call srcs,$(1)) $(SVA_SRCS) Makefile
 	mkdir -p $(BUILD)/$(call name,$(1))
 	MAKEFLAGS=s MFLAGS= $(VERILATOR) --cc --exe --assert --build -j 1 -Wall $(call vopts,$(1)) \
 	    --Mdir $(BUILD)/$(call name,$(1)) -o Vtb \
-	    -CFLAGS "$(CXXWARN) -I$(CURDIR) $(SPIKE_CFLAGS) -DHARNESS_NRET=$(call nret,$(1)) -DHARNESS_FETCH_WIDTH=$(call fw,$(1)) -DHARNESS_RAM_BYTES=$(RAM_BYTES)u $(if $(call pma,$(1)),-DHARNESS_FIXED_RAM)" \
+	    -CFLAGS "$(CXXWARN) -I$(CURDIR) $(SPIKE_CFLAGS) -DHARNESS_NRET=$(call nret,$(1)) -DHARNESS_FETCH_WIDTH=$(call fw,$(1)) -DHARNESS_RAM_BYTES=$(RAM_BYTES)u -DHARNESS_RVFI=$(if $(call norvfi,$(1)),0,1) $(if $(call pma,$(1)),-DHARNESS_FIXED_RAM)" \
 	    -LDFLAGS "$(SPIKE_LIBS)" \
-	    tb_top.sv $(CORE_SRCS) $(SVA_SRCS) $(CURDIR)/main.cpp $(SHARED_OBJS)
+	    tb_top.sv $(call srcs,$(1)) $(SVA_SRCS) $(CURDIR)/main.cpp $(SHARED_OBJS)
 endef
 $(foreach v,$(VARIANTS),$(eval $(call variant_rule,$(v))))
 
@@ -82,15 +102,15 @@ $(BUILD)/test_mem_port: test_mem_port.cpp mem_port.cpp memory.cpp mem_port.h mem
 	$(CXX) -std=c++17 -O2 -g $(CXXWARN) -o $@ test_mem_port.cpp mem_port.cpp memory.cpp
 
 spike_exec: $(BUILD)/spike_exec
-$(BUILD)/spike_exec: $(BUILD)/obj/spike_exec.o $(BUILD)/obj/spike_model.o $(BUILD)/obj/memory.o
+$(BUILD)/spike_exec: $(OBJ)/spike_exec.o $(OBJ)/spike_model.o $(OBJ)/memory.o
 	$(CXX) -o $@ $^ $(SPIKE_LIBS)
 
 lint:
 	$(foreach v,$(VARIANTS),$(VERILATOR) --lint-only -Wall $(call vopts,$(v)) \
-	    tb_top.sv $(CORE_SRCS) $(SVA_SRCS) &&) true
+	    tb_top.sv $(call srcs,$(v)) $(SVA_SRCS) &&) true
 
 test: all
-	cd $(ROOT) && $(PYTHON) -m pytest -q tb/harness/tests
+	$(ROOT)/scripts/harness_tests.sh $(PYTHON)
 
 clean:
 	rm -rf $(BUILD)
