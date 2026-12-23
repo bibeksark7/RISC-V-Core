@@ -135,3 +135,7 @@ jobs:
       - name: Injected-error results
         if: always()
         run: cat build/harness/cosim_injections.txt || true
+
+      - name: Core results (assertions fired, port statistics)
+        if: always()
+        run: cat build/harness/assertions.txt build/harness/port_stats.txt || true
