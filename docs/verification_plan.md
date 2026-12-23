@@ -167,7 +167,7 @@ pointers, handshakes) are added with each block and listed in its unit-test row.
 | ID | Feature | Method | Pass criterion / coverage | Phase | Status |
 |---|---|---|---|---|---|
 | PIPE-1 | Forwarding paths | random hazard-heavy programs | every path (MEM to EX, WB to EX, each operand) covered | 2, 3 | in progress: directed program done (`sw/directed/hazards.S`); random programs and measured coverage in Phase 3 |
-| PIPE-2 | Load-use stall | directed and random | stall bin covered; results correct | 2 | done (`sw/directed/hazards.S`, `sw/directed/hpm_counters.S`); random programs follow with RAND-1 |
+| PIPE-2 | Load-use stall | directed and random | stall bin covered; results correct | 2, 3 | in progress: directed programs done (`sw/directed/hazards.S`, `sw/directed/hpm_counters.S`); random programs and measured coverage in Phase 3 |
 | PIPE-3 | Branch and jump flush | random branch-heavy programs | taken/not-taken per branch type covered | 2, 3 | in progress: directed program done (`sw/directed/branches.S`); random programs and measured coverage in Phase 3 |
 | PIPE-4 | Mul/div stall with hazards | random programs mixing M and dependent ALU ops | covered and correct | 2, 3 | in progress: directed program done (`sw/directed/hazards.S`); random programs and measured coverage in Phase 3 |
 | PIPE-5 | CSR restart | CSR instructions followed by dependent instructions | correct values; restart counted | 2 | done (`sw/directed/csr_restart.S`; the count in `sw/directed/hpm_counters.S`) |

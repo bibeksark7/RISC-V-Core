@@ -859,8 +859,10 @@ every register and memory array of the design (`+verilator+rand+reset+2`). The r
 
 **Reason.** With everything at 0, a register whose reset is missing already holds its usual reset value,
 so the error cannot show. The mutant `hpm_counters_not_reset` passes the reset value program with the
-default and fails it with random values. Registers without a reset by design, such as the register file,
-hold random values too; Spike starts at 0, so the programs must write a register before they use it.
+default and fails it with random values. Some registers have no reset by design and hold random values
+too: the contents of the pipeline registers (`ex_q`, `mem_q`, `wb_q`), the fetch buffer (`buf_q`) and the
+data registers of the multiply/divide unit. The valid bits, counts and busy flags that guard them are
+reset, so their contents must not be used before they are written; a use shows as a mismatch.
 
 ---
 
