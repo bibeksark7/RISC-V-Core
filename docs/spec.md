@@ -895,6 +895,8 @@ reduced sizes:
 | Item | Decided in |
 |---|---|
 | riscv-formal depths per check | Phases 3 and 5 |
+| riscv-formal reading the core with the slang reader and its own files with the built-in reader (decision D-039). Only a small proof was tried so far; the real flow is tried first in Phase 3, before the checks are configured | Phase 3 |
+| Vivado accepting the packed-array PMA parameters (section 3.1, decision D-033). Tried as soon as Vivado is installed; if it rejects them, the parameter types change | Phase 4 |
 | M2 performance counter events | Phase 5 |
 | Predictor placement and timing | Phase 8 |
 | HTIF visibility with caches; store bus errors in hardware | Phase 9 |
