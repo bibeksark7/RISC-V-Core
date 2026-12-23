@@ -95,17 +95,41 @@ jobs:
           path: ${{ env.TOOLS_DIR }}/spike
           key: spike-${{ runner.os }}-${{ steps.image.outputs.os }}-${{ hashFiles('scripts/build_spike.sh') }}
 
+      - name: Cache Yosys
+        id: cache-yosys
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.TOOLS_DIR }}/oss-cad-suite
+          key: yosys-${{ runner.os }}-${{ steps.image.outputs.os }}-${{ hashFiles('scripts/fetch_yosys.sh') }}
+
       - name: Build Verilator (pinned release)
         run: scripts/build_verilator.sh
 
       - name: Build Spike (pinned commit)
         run: scripts/build_spike.sh
 
+      - name: Install Yosys (pinned release)
+        run: scripts/fetch_yosys.sh
+
       - name: Tool versions
         run: |
           echo "$TOOLS_DIR/verilator/bin" >> "$GITHUB_PATH"
+          echo "$TOOLS_DIR/spike/bin" >> "$GITHUB_PATH"
+          echo "$TOOLS_DIR/oss-cad-suite/bin" >> "$GITHUB_PATH"
           "$TOOLS_DIR/verilator/bin/verilator" --version
+          "$TOOLS_DIR/oss-cad-suite/bin/yosys" -V
           riscv64-unknown-elf-gcc --version | head -n 1
+
+      - name: RTL lint and synthesis check
+        run: python scripts/check_rtl.py --jobs "$JOBS"
+
+      - name: Unit tests
+        run: python -m pytest -q tb/unit
+
+      - name: riscv-tests on Spike alone
+        run: |
+          python scripts/riscv_tests_on_spike.py > "$RUNNER_TEMP/riscv_tests_spike.txt"
+          diff -u reports/riscv_tests_spike.txt "$RUNNER_TEMP/riscv_tests_spike.txt"
 
       - name: Harness lint
         run: make -C tb/harness lint

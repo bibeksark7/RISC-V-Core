@@ -151,6 +151,24 @@ csr_report_current() {
     diff -u reports/spike_csr_map.txt - <<<"$now"
 }
 
+# riscv_tests_report_current: every riscv-test gives the result its list
+# requires on Spike alone, and the committed report shows these results.
+riscv_tests_report_current() {
+    local now
+    now="$("$PROJECT_VENV/bin/python" scripts/riscv_tests_on_spike.py)" || return 1
+    diff -u reports/riscv_tests_spike.txt - <<<"$now"
+}
+
+rtl_checks() {
+    "$PROJECT_VENV/bin/python" scripts/check_rtl.py
+}
+
+# unit_tests: the cocotb block tests, and the tests of the RTL checks (at most
+# 2 jobs).
+unit_tests() {
+    JOBS=2 "$PROJECT_VENV/bin/python" -m pytest -q -p no:cacheprovider tb/unit
+}
+
 harness_lint() {
     make -s -C tb/harness lint
 }
@@ -211,6 +229,9 @@ phase1() {
     check "harness top level and stub core pass Verilator lint" harness_lint
     check "harness builds and its tests pass" harness_tests
     check "lockstep checker catches injected mismatches" lockstep_checker_tested
+    check "riscv-tests give the listed results on Spike alone" riscv_tests_report_current
+    check "RTL passes lint and synthesis checks" rtl_checks
+    check "unit tests pass" unit_tests
 }
 
 # ------------------------------------------------------------------- main
