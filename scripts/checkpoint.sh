@@ -216,6 +216,95 @@ lockstep_checker_tested() {
     [[ "$rows" -gt 0 && "$missed" -eq 0 ]]
 }
 
+# hello_on_core <exit code>: the hello-world with that exit code, on the in-order
+# core in lockstep. Runs after harness_tests, which builds the harness.
+hello_on_core() {
+    local code="$1" build out rc=0 want=0
+    build="$ROOT/build/checkpoint/hello-exit$code"
+    rm -rf "$build"
+    make -s -C sw/hello BUILD="$build" EXIT_CODE="$code" all || return 1
+    out="$(build/harness/inorder/Vtb "$build/hello.elf" 2>&1)" || rc=$?
+    echo "$out"
+    echo "harness exit status: $rc"
+    [[ "$code" -eq 0 ]] || want=1 # the harness's status for a failing program
+    grep -qx 'hello from rv32im' <<<"$out" && grep -q 'cosim compared [1-9]' <<<"$out" &&
+        grep -q "exit code $code after" <<<"$out" && [[ "$rc" -eq "$want" ]]
+}
+
+# core_report_current: running every program on the core again gives the committed
+# report, which names the git tree of rtl/ it was made with.
+core_report_current() {
+    local now
+    now="$("$PROJECT_VENV/bin/python" scripts/core_programs.py --report)" || return 1
+    diff -u reports/core_programs.txt - <<<"$now"
+}
+
+# core_report_complete [report]: every riscv-test that applies and every directed
+# program is in the report and passes, and only the tests that do not apply to
+# the core are left out.
+core_report_complete() {
+    local report="${1:-reports/core_programs.txt}" n rc=0 line
+    n="$(find sw/directed -name '*.S' | wc -l)"
+    for line in \
+        "# 63 riscv-tests x 3 profiles x 3 seeds = 567 runs: 567 pass, 0 do not." \
+        "# $n directed programs x 3 profiles x 3 seeds = $((9 * n)) runs: $((9 * n)) pass, 0 do not." \
+        "# not run, because they do not apply to the core: rv32ui-p-ma_data, rv32mi-p-pmpaddr, rv32mi-p-zicntr"; do
+        grep -qF "$line" "$report" || {
+            echo "not in $report: $line"
+            rc=1
+        }
+    done
+    return "$rc"
+}
+
+# core_report_needs_git: core_programs.py --report fails when git fails, and
+# writes no report.
+core_report_needs_git() {
+    local dir command rc=0 out
+    dir="$(mktemp -d)"
+    stub_git "$dir"
+    for command in status rev-parse; do
+        if out="$(FAIL_ON="$command" PASS_ON=1 PATH="$dir:$PATH" \
+            "$PROJECT_VENV/bin/python" scripts/core_programs.py --report 2>/dev/null)" || [[ -n "$out" ]]; then
+            echo "git $command failing: the report was still written"
+            rc=1
+        fi
+    done
+    rm -r "$dir"
+    return "$rc"
+}
+
+# assertions_tested [folder]: the message of every assertion in tb/sva is required
+# by some test, so each one has been seen to fail when those tests pass.
+assertions_tested() {
+    local folder="${1:-tb/sva}" messages message rc=0
+    # shellcheck disable=SC2016 # $error is SystemVerilog
+    messages="$(grep -rhoP '\$error\("\K[^"]+' "$folder")" || return 1
+    while IFS= read -r message; do
+        grep -rqF --include='*.py' -- "$message" tb/harness/tests tb/unit || {
+            echo "no test requires: $message"
+            rc=1
+        }
+    done <<<"$messages"
+    echo "$(wc -l <<<"$messages") assertions"
+    return "$rc"
+}
+
+# no_planned_rows <phase> [plan]: no row of the verification plan that names the phase
+# still has the status "planned".
+no_planned_rows() {
+    awk -F'|' -v phase="$1" '
+        NF >= 7 && $2 ~ /^ [A-Z]+-[0-9]+ $/ {
+            split($(NF - 2), words, /[^0-9]+/)
+            for (i in words) if (words[i] == phase) {
+                rows++
+                if ($(NF - 1) ~ /^ *planned/) { print "still planned:" $2; bad = 1 }
+                break
+            }
+        }
+        END { print rows + 0 " rows"; exit bad || !rows }' "${2:-docs/verification_plan.md}"
+}
+
 # ----------------------------------------------------------------- phases
 
 phase0() {
@@ -255,6 +344,19 @@ phase1() {
     check "unit tests pass" unit_tests
 }
 
+# Phase 2 repeats every phase 1 check, which include the RTL checks, the unit
+# tests and the tests of the core on the harness, then adds its own.
+phase2() {
+    phase1
+    check "hello-world passes on the in-order core" hello_on_core 0
+    check "a failing program on the core is reported as a failure" hello_on_core 3
+    check "core report reproducible for the current RTL" core_report_current
+    check "core report has every program, all passing" core_report_complete
+    check "core report fails when git fails" core_report_needs_git
+    check "every assertion is required to fire by a test" assertions_tested
+    check "no phase 2 row of the verification plan is left as planned" no_planned_rows 2
+}
+
 # ------------------------------------------------------------------- main
 
 if [[ $# -ne 1 ]]; then
@@ -266,6 +368,7 @@ phase="$1"
 case "$phase" in
 0) phase0 ;;
 1) phase1 ;;
+2) phase2 ;;
 *)
     echo "checkpoint: phase $phase has no checks defined yet" >&2
     exit 2
