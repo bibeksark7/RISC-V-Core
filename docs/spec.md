@@ -712,6 +712,9 @@ then compares:
 - PC (`pc_rdata`), instruction word, next PC (`pc_wdata`);
 - trap flag;
 - destination register number and value;
+- source register values: `rs1_rdata` and `rs2_rdata` against Spike's registers `rs1_addr` and
+  `rs2_addr` before the step. For address 0 the value must be 0. The addresses themselves are not
+  compared, so a source wrongly reported as `x0` is left to riscv-formal (section 12.1);
 - memory access: address, read/write masks, write data (and read data outside synced regions);
 - the RVFI CSR fields, by the rules in section 10.2:
   - R1 and R2: `rdata` of every CSR whose `rmask` is set, against Spike's value before the

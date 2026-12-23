@@ -718,3 +718,19 @@ correction and no state machine. It uses more DSP blocks, and these are plentifu
 the target from Milestone 2 on. A pipelined multiplier also lets the out-of-order core start one
 multiply per cycle without a new unit. Divides are rare, so a small divider with a fixed latency is
 enough. An early exit would add a case to verify for each operand size.
+
+---
+
+## D-038: Source register values compared in co-simulation
+
+**Decision.** The checker compares `rvfi_rs1_rdata` and `rvfi_rs2_rdata` with Spike's register values
+before the step, using the register numbers the core reports (spec section 11.2).
+
+**Alternatives.** Leaving source values to riscv-formal, as before; decoding the register numbers in
+the checker and comparing them as well.
+
+**Reason.** A wrong forwarded operand does not always change the result: a comparison may give the
+same answer, and a masked or shifted-out bit disappears. Comparing the operand itself finds the
+error at the instruction that read it. Spike's values are already read for the trace. A second
+decoder in the checker would only add the source numbers, which riscv-formal checks for every
+instruction.
