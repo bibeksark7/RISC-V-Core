@@ -415,6 +415,15 @@ int run(const Options &opt, int argc, char **argv) {
         return stop_with(ASSERTION, "ASSERTION failed during reset");
     }
 
+    // Ends the cycle. Also called after a memory protocol or RVFI stream error,
+    // so that an assertion that fails at this edge prints its message too (spec
+    // 11.5). No other exception is expected in the loop; one would end the
+    // process instead of being reported as an error of the core's signals.
+    auto clock_edge = [&] {
+        top->clk = 1;
+        top->eval();
+    };
+
     // Stores to the low word of tohost: performed on the data port up to the
     // exit store, and checked on RVFI. They come in the same order, so the
     // exit store's packet has been checked when the counts are equal.
@@ -478,18 +487,15 @@ int run(const Options &opt, int argc, char **argv) {
                     tohost_packets++;
                 }
             }
-        } catch (const std::runtime_error &e) {
-            // A memory protocol or RVFI stream error. Complete the clock edge,
-            // so that an assertion that fails there prints its message too
-            // (spec 11.5).
-            top->clk = 1;
-            top->eval();
-            const bool rvfi = dynamic_cast<const RvfiStreamError *>(&e) != nullptr;
-            return report_error((rvfi ? "RVFI: " : "") + std::string(e.what()));
+        } catch (const MemPortError &e) {
+            clock_edge();
+            return report_error(e.what());
+        } catch (const RvfiStreamError &e) {
+            clock_edge();
+            return report_error(std::string("RVFI: ") + e.what());
         }
 
-        top->clk = 1;
-        top->eval();
+        clock_edge();
 
         if (ctx->gotError()) {
             return stop_with(ASSERTION, "ASSERTION failed in cycle " + std::to_string(cycle));
