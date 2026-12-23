@@ -11,6 +11,7 @@ MAKE_SEQ = HARNESS_DIR / "stub" / "make_seq.py"
 COSIM_PROG = HARNESS_DIR / "stub" / "cosim_prog.S"
 MCYCLEH_PROG = HARNESS_DIR / "stub" / "mcycleh_prog.S"
 RISCV_TESTS = ROOT / "third_party" / "riscv-tests"
+DIRECTED = sorted(f.stem for f in (ROOT / "sw" / "directed").glob("*.S"))
 CROSS = "riscv64-unknown-elf-"
 ARCH = ["-march=rv32im_zicsr_zifencei", "-mabi=ilp32"]
 LINK = [
@@ -45,6 +46,12 @@ PROFILES = {
         "2:9",
     ],
 }
+
+
+def random_state(seed: int) -> list[str]:
+    """Options that start every register of the core with a random value instead of
+    0, so that a register whose reset is missing shows."""
+    return ["+verilator+rand+reset+2", f"+verilator+seed+{seed}"]
 
 
 def run(cmd: list, **kw) -> subprocess.CompletedProcess:

@@ -1,11 +1,12 @@
 """Harness builds of the in-order core with one deliberate RTL error each.
 
 build_mutants() copies rtl/ once per mutant, makes the change and builds the
-harness from the copy, two at a time. A change whose text does not occur
-exactly once in its file is an error, so a mutant cannot silently disappear when
-the RTL changes.
+harness from the copy, JOBS at a time (an environment variable, default 2). A
+change whose text does not occur exactly once in its file is an error, so a mutant
+cannot silently disappear when the RTL changes.
 """
 
+import os
 import shutil
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -28,6 +29,7 @@ class Mutant:
 
 
 FETCH, CORE = "inorder/fetch_unit.sv", "inorder/inorder_core.sv"
+CSR, PMA = "priv/csr_file.sv", "common/pma_check.sv"
 
 MUTANTS = [
     # MUT-13, fetch side.
@@ -92,6 +94,194 @@ MUTANTS = [
         "if (ex_rs1_ready) ex_q.rs1_data <= ex_rs1;",
         "",
     ),
+    # PIPE-1: each forwarding path removed.
+    Mutant(
+        "no_forwarding_mem_rs1",
+        CORE,
+        "if (mem_valid_q && mem_q.rd == ex_q.dec.rs1) begin",
+        "if (1'b0) begin",
+    ),
+    Mutant(
+        "no_forwarding_mem_rs2",
+        CORE,
+        "if (mem_valid_q && mem_q.rd == ex_q.dec.rs2) begin",
+        "if (1'b0) begin",
+    ),
+    Mutant(
+        "no_forwarding_wb_rs1",
+        CORE,
+        "end else if (wb_valid_q && wb_q.rd == ex_q.dec.rs1) begin",
+        "end else if (1'b0) begin",
+    ),
+    Mutant(
+        "no_forwarding_wb_rs2",
+        CORE,
+        "end else if (wb_valid_q && wb_q.rd == ex_q.dec.rs2) begin",
+        "end else if (1'b0) begin",
+    ),
+    # PIPE-2: the address of a load is forwarded as if it were its data.
+    Mutant(
+        "load_data_not_waited_for",
+        CORE,
+        "assign mem_has_value = mem_q.cls != CLASS_LOAD;",
+        "assign mem_has_value = 1'b1;",
+    ),
+    # Without the stall in ID the instruction waits in EX instead, so only the
+    # counters show the difference.
+    Mutant(
+        "load_use_stall_removed",
+        CORE,
+        "assign id_load_use = id_valid &&",
+        "assign id_load_use = 1'b0 && id_valid &&",
+    ),
+    # PIPE-3: the instruction behind a taken branch is not dropped.
+    Mutant(
+        "wrong_path_not_dropped",
+        FETCH,
+        "assign o_valid    = (rsp_keep || !bypass) && !i_redirect;",
+        "assign o_valid    = (rsp_keep || !bypass);",
+    ),
+    # PIPE-4: the result is taken before the unit has it.
+    Mutant(
+        "muldiv_result_not_waited_for",
+        CORE,
+        "(!ex_muldiv || (md_started_q && md_valid));",
+        "(!ex_muldiv || md_started_q);",
+    ),
+    # PIPE-5.
+    Mutant(
+        "csr_does_not_restart",
+        CORE,
+        "assign mem_redirect = mem_csr || mem_mret ||",
+        "assign mem_redirect = mem_mret ||",
+    ),
+    # TRAP-1 to TRAP-4.
+    Mutant("mtval_has_all_32_bits", CORE, "ex_d.tval  = id_insn;", "ex_d.tval  = id_word;"),
+    Mutant(
+        "load_fault_before_misaligned",
+        CORE,
+        "mem_d.cause = ex_misaligned ? CAUSE_LOAD_MISALIGNED : CAUSE_LOAD_FAULT;",
+        "mem_d.cause = ex_attr[0] ? CAUSE_LOAD_MISALIGNED : CAUSE_LOAD_FAULT;",
+    ),
+    Mutant(
+        "store_fault_before_misaligned",
+        CORE,
+        "mem_d.cause = ex_misaligned ? CAUSE_STORE_MISALIGNED : CAUSE_STORE_FAULT;",
+        "mem_d.cause = ex_attr[1] ? CAUSE_STORE_MISALIGNED : CAUSE_STORE_FAULT;",
+    ),
+    Mutant(
+        "trap_does_not_drop_ex",
+        CORE,
+        "assign ex_go       = ex_valid_q && mem_ready && !mem_redirect &&",
+        "assign ex_go       = ex_valid_q && mem_ready && !(mem_redirect && !mem_trap) &&",
+    ),
+    Mutant(
+        "dropped_multiply_keeps_running",
+        CORE,
+        ".i_flush (mem_redirect),",
+        ".i_flush (1'b0),",
+    ),
+    Mutant(
+        "mret_does_not_set_mpie",
+        CSR,
+        "mstatus_value(1'b1, state_q.mstatus[MSTATUS_MPIE]);",
+        "mstatus_value(1'b0, state_q.mstatus[MSTATUS_MPIE]);",
+    ),
+    # CSR-1.
+    Mutant(
+        "extra_csr_addresses",
+        CSR,
+        "query_exists = i_query_addr[4:0] >= 5'd3 &&",
+        "query_exists = i_query_addr[4:0] >= 5'd2 &&",
+    ),
+    Mutant(
+        "mtvec_bit_1_writable",
+        CSR,
+        "MTVEC_MASK = 32'hFFFF_FFFD;",
+        "MTVEC_MASK = 32'hFFFF_FFFF;",
+    ),
+    # CSR-2: values that co-simulation copies from the core.
+    Mutant(
+        "marchid_not_zero",
+        CSR,
+        "            CSR_MCONTEXT:  o_csr_rdata = {26'b0, mcontext_q};",
+        "            CSR_MARCHID: o_csr_rdata = 32'd1;\n"
+        "            CSR_MCONTEXT:  o_csr_rdata = {26'b0, mcontext_q};",
+    ),
+    Mutant("hpm_counters_not_reset", CSR, "hpm_q           <= '0;", ""),
+    # CNT-1 to CNT-3.
+    Mutant(
+        "minstret_counts_traps",
+        CORE,
+        ".i_retire     (mem_go && !mem_q.exc),",
+        ".i_retire     (mem_go),",
+    ),
+    Mutant(
+        "mcycle_has_no_carry",
+        CSR,
+        "state_d.mcycle   = state_q.mcycle + 64'd1;",
+        "state_d.mcycle   = {state_q.mcycle[63:32], state_q.mcycle[31:0] + 32'd1};",
+    ),
+    Mutant(
+        "mcycleh_write_clears_mcycle",
+        CSR,
+        "state_d.mcycle = {o_csr_wdata, state_q.mcycle[31:0]};",
+        "state_d.mcycle = {o_csr_wdata, 32'd0};",
+    ),
+    Mutant(
+        "event_id_off_by_one",
+        CSR,
+        "if (i_csr_addr[11:5] == RANGE_EVENT) o_csr_rdata = i + 1;",
+        "if (i_csr_addr[11:5] == RANGE_EVENT) o_csr_rdata = i;",
+    ),
+    Mutant(
+        "hpm_high_half_not_written",
+        CSR,
+        "hpm_d[i] = {o_csr_wdata, hpm_q[i][31:0]};",
+        "hpm_d[i] = hpm_q[i];",
+    ),
+    Mutant(
+        "trapping_jump_counted_as_flush",
+        CORE,
+        "assign events[4]    = ex_redirect;",
+        "assign events[4]    = ex_go && ex_taken;",
+    ),
+    Mutant(
+        "mret_not_counted",
+        CORE,
+        "assign events[5]    = mem_redirect;",
+        "assign events[5]    = mem_redirect && !mem_mret;",
+    ),
+    Mutant(
+        "stall_events_swapped",
+        CORE,
+        ".i_hpm_event  (NUM_HPM'(events)),",
+        ".i_hpm_event  (NUM_HPM'({events[5:4], events[2], events[3], events[1:0]})),",
+    ),
+    # The error of bug log entry 11.
+    Mutant(
+        "operand_wait_not_counted",
+        CORE,
+        "(mem_access && !mem_accepted) ||\n"
+        "        (ex_valid_q && !(ex_rs1_ready && ex_rs2_ready));",
+        "(mem_access && !mem_accepted);",
+    ),
+    # MEM-3.
+    Mutant(
+        "region_one_byte_too_long",
+        PMA,
+        "i_addr - PMA_BASE[r] < PMA_SIZE[r]",
+        "i_addr - PMA_BASE[r] <= PMA_SIZE[r]",
+    ),
+    Mutant(
+        "fetch_not_checked", FETCH, "assign executable  = attr[2];", "assign executable  = 1'b1;"
+    ),
+    Mutant(
+        "store_not_checked",
+        CORE,
+        "ex_q.dec.cls == CLASS_STORE && (ex_misaligned || !ex_attr[1])",
+        "ex_q.dec.cls == CLASS_STORE && ex_misaligned",
+    ),
 ]
 
 
@@ -119,13 +309,13 @@ def build(m: Mutant) -> None:
             (copy / path).write_text(text)
     variant = f"mutant:inorder_core:1:1:pma:{'rvfi' if m.rvfi else 'norvfi'}"
     r = run(
-        ["make", "-s", "-C", HARNESS_DIR, m.vtb, "JOBS=1", f"BUILD={folder}"]
+        ["make", "-s", "-C", HARNESS_DIR, m.vtb, "JOBS=1", "COPT=-O0", f"BUILD={folder}"]
         + [f"RTL={folder / 'rtl'}", f"VARIANTS={variant}"]
     )
     assert r.returncode == 0, f"{m.name} does not build:\n{r.stdout[-3000:]}{r.stderr[-3000:]}"
 
 
 def build_mutants() -> dict[str, Mutant]:
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    with ThreadPoolExecutor(max_workers=int(os.environ.get("JOBS", "2"))) as pool:
         list(pool.map(build, MUTANTS))
     return {m.name: m for m in MUTANTS}
