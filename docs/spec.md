@@ -354,7 +354,7 @@ flowchart LR
 |---|---|
 | IF | Holds the PC, checks it against the PMA, issues the `imem` request. Next PC is PC+4 (static not-taken prediction). |
 | ID | Receives the fetch response, decodes, reads the register file (write-before-read in the same cycle), detects illegal instructions and hazards. |
-| EX | ALU, branch and jump resolution, load/store address generation, alignment and PMA checks, iterative multiply/divide. |
+| EX | ALU, branch and jump resolution, load/store address generation, alignment and PMA checks, multiply/divide. |
 | MEM | **Commit point.** An instruction that enters MEM always completes. Traps and MRET are taken here, CSRs are read and written here, and loads and stores issue their `dmem` request here. |
 | WB | Receives the load response, writes the register file, and emits the RVFI packet. |
 
@@ -365,8 +365,18 @@ flowchart LR
   no forwarding, because every CSR instruction restarts the younger instructions (section 7.5).
 - **Load-use:** an instruction in ID that reads the destination of a load in EX stalls one cycle.
   It then receives the load data from WB.
-- **Multiply/divide** is iterative in EX (multiply in at most 4 cycles, divide in at most 33,
-  exact counts set in Phase 2). Younger instructions stall behind it. Under
+- **Multiply/divide** work in EX, and younger instructions stall behind them. The unit has a
+  valid/ready handshake, and nothing outside it depends on these latencies (decision D-037):
+  - *Multiply:* one 33 x 33 bit signed product, 4 cycles. Each operand is extended to 33 bits by
+    its sign (MULH, and `rs1` of MULHSU) or by zero (MULHU, and `rs2` of MULHSU). MUL takes the low
+    32 bits of the product, the others bits 63:32. The product is a single `*` with pipeline
+    registers around it, which synthesis moves into DSP blocks. It is fully pipelined: a new
+    multiply can start every cycle. The in-order core never has two in flight; the out-of-order
+    core uses this.
+  - *Divide and remainder:* one bit per cycle, 33 cycles (one to set up, 32 to divide), with no
+    early exit. One at a time.
+
+  Under
   `RISCV_FORMAL_ALTOPS` the unit computes riscv-formal's alternative operations in one cycle
   (section 12).
 - **Memory waits:** if `imem` or `dmem` is not ready, or a response is late, the stages behind it
@@ -881,7 +891,6 @@ reduced sizes:
 
 | Item | Decided in |
 |---|---|
-| Exact multiply/divide latencies | Phase 2 |
 | riscv-formal depths per check | Phases 3 and 5 |
 | M2 performance counter events | Phase 5 |
 | Predictor placement and timing | Phase 8 |

@@ -161,7 +161,7 @@ pointers, handshakes) are added with each block and listed in its unit-test row.
 | PIPE-5 | CSR restart | CSR instructions followed by dependent instructions | correct values; restart counted | 2 | planned |
 | PIPE-6 | Decoder | cocotb test against a Python decode table: every opcode, `funct3` and `funct7` combination, plus random 32-bit words | legal/illegal and decoded fields match the table | 2 | planned |
 | PIPE-7 | ALU and branch compare | cocotb test with a Python model, random and corner operands (0, -1, min, max, shift amounts 0 and 31) | model match | 2 | planned |
-| PIPE-8 | Multiply/divide unit | cocotb test with a Python model, random and corner operands (divide by zero, `-2^31 / -1`), random issue timing; once more with `RISCV_FORMAL_ALTOPS` | model match in both modes; result handshake never lost | 2 | planned |
+| PIPE-8 | Multiply/divide unit | cocotb test with a Python model, random and corner operands (divide by zero, `-2^31 / -1`), random issue timing, multiplies started in consecutive cycles; once more with `RISCV_FORMAL_ALTOPS` | model match in both modes; result handshake never lost | 2 | planned |
 | PIPE-9 | CSR file | cocotb test: reset values, write masks, read-only and illegal addresses against the table in spec 4 | table match | 2 | planned |
 | PIPE-10 | Register file | cocotb test: random reads and writes, write-before-read in the same cycle, `x0` | model match; `x0` always reads 0 | 2 | planned |
 

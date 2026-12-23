@@ -700,3 +700,21 @@ independently, a cycle in which a slow load and a fetch miss overlap would count
 stalled instruction is the one that holds up retirement, and removing a younger cause would not make
 the core faster in that cycle. Stall cycles depend on memory delays, and no test may depend on
 latencies, so the tests check what holds for any delay.
+
+---
+
+## D-037: Multiply as one pipelined 33 x 33 product, divide one bit per cycle
+
+**Decision.** Multiply is a single 33 x 33 bit signed `*`, with the operands extended by sign or by
+zero for MULH, MULHSU and MULHU, and pipeline registers that synthesis moves into DSP blocks. It
+takes 4 cycles and is fully pipelined. Divide and remainder take 33 cycles, one bit per cycle,
+without an early exit.
+
+**Alternatives.** An iterative multiplier that adds four 17 x 17 partial products, one per cycle,
+on one DSP block; a divider that ends early for small operands or produces more bits per cycle.
+
+**Reason.** The single product has far less RTL to get wrong: no partial-product alignment, no sign
+correction and no state machine. It uses more DSP blocks, and these are plentiful on the Artix-7,
+the target from Milestone 2 on. A pipelined multiplier also lets the out-of-order core start one
+multiply per cycle without a new unit. Divides are rare, so a small divider with a fixed latency is
+enough. An early exit would add a case to verify for each operand size.
