@@ -136,6 +136,8 @@ jobs:
         if: always()
         run: cat build/harness/cosim_injections.txt || true
 
-      - name: Core results (assertions fired, port statistics)
+      - name: Core results (programs, assertions fired, port statistics)
         if: always()
-        run: cat build/harness/assertions.txt build/harness/port_stats.txt || true
+        run: |
+          grep '^#' build/harness/core_programs.txt || true
+          cat build/harness/assertions.txt build/harness/port_stats.txt || true
