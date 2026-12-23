@@ -358,6 +358,32 @@ flowchart LR
 | MEM | **Commit point.** An instruction that enters MEM always completes. Traps and MRET are taken here, CSRs are read and written here, and loads and stores issue their `dmem` request here. |
 | WB | Receives the load response, writes the register file, and emits the RVFI packet. |
 
+**Fetch unit** (`rtl/inorder/fetch_unit.sv`). It issues one request per instruction and passes the
+responses to ID in order.
+- *Response buffer.* The buffer has `IMEM_MAX_OUTSTANDING` entries (2), each with the PC, the word
+  and a fault flag. A response that arrives while the buffer is empty goes to ID in the same cycle;
+  if ID does not take it, it is stored.
+- *When a request is issued.* Only while the requests in flight plus the buffered instructions are
+  fewer than `IMEM_MAX_OUTSTANDING`, counted at the start of the cycle. Every request in flight then
+  has a free entry for its response, however long ID stalls. A response or a stall in the current
+  cycle has no effect before the next one, so no input of the port reaches `o_imem_req_valid` or
+  `o_imem_req_addr` combinationally (the waiting option of section 3.3). A memory that answers in
+  the cycle after the request still gets one request per cycle.
+- *Redirect.* The buffer is emptied, a response that arrives in the redirect cycle is dropped, and
+  so are the responses to all requests in flight at that point. The unit counts them; responses
+  arrive in order, so the oldest ones are the stale ones. ID receives nothing in the redirect cycle.
+  The first request for the target is issued in the next cycle, unless an earlier one still waits.
+- *Redirect while a request waits for `ready`.* The protocol does not allow the request to change,
+  so the old address stays on the bus until it is accepted, and its response is dropped like the
+  others. The target is kept and requested after that. If another redirect comes first, its target
+  replaces the kept one.
+- *Fetch fault.* An address outside every executable region is never sent to memory. Once all
+  requests in flight are answered, the unit gives ID an entry with the fault flag, the PC and the
+  word 0, and stops until the next redirect. The instructions before the fault therefore reach ID
+  first, and a fault on a wrong path disappears with the redirect.
+- *Redirect targets* are multiples of 4: a misaligned branch or jump target traps instead (section
+  7.3), and `mepc` and the `mtvec` base are aligned.
+
 ### 7.2 Hazards and forwarding
 
 - **Forwarding** into EX operands from the EX/MEM register (ALU results) and from WB (ALU
@@ -367,6 +393,8 @@ flowchart LR
   It then receives the load data from WB.
 - **Multiply/divide** work in EX, and younger instructions stall behind them. The unit has a
   valid/ready handshake, and nothing outside it depends on these latencies (decision D-037):
+  - A latency of N cycles means that the result is valid N cycles after the cycle in which the
+    operation is accepted.
   - *Multiply:* one 33 x 33 bit signed product, 4 cycles. Each operand is extended to 33 bits by
     its sign (MULH, and `rs1` of MULHSU) or by zero (MULHU, and `rs2` of MULHSU). MUL takes the low
     32 bits of the product, the others bits 63:32. The product is a single `*` with pipeline
@@ -374,7 +402,9 @@ flowchart LR
     multiply can start every cycle. The in-order core never has two in flight; the out-of-order
     core uses this.
   - *Divide and remainder:* one bit per cycle, 33 cycles (one to set up, 32 to divide), with no
-    early exit. One at a time.
+    early exit. One at a time: a divide starts when the unit is empty, and nothing starts until its
+    result is taken, so results leave in the order in which the operations entered.
+  - A flush drops everything in the unit.
 
   Under
   `RISCV_FORMAL_ALTOPS` the unit computes riscv-formal's alternative operations in one cycle
