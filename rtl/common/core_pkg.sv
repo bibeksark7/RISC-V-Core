@@ -73,6 +73,37 @@ package core_pkg;
         CSR_CLEAR = 2'b11
     } csr_op_e;
 
+    // CSR addresses (spec section 4). The ranges of the custom counters and their
+    // events are in csr_file.
+    /* verilator lint_off UNUSEDPARAM */  // most users of the package need none of them
+    localparam logic [11:0] CSR_MSTATUS = 12'h300;
+    localparam logic [11:0] CSR_MISA = 12'h301;
+    localparam logic [11:0] CSR_MIE = 12'h304;
+    localparam logic [11:0] CSR_MTVEC = 12'h305;
+    localparam logic [11:0] CSR_MSTATUSH = 12'h310;
+    localparam logic [11:0] CSR_MCOUNTINHIBIT = 12'h320;
+    localparam logic [11:0] CSR_MSCRATCH = 12'h340;
+    localparam logic [11:0] CSR_MEPC = 12'h341;
+    localparam logic [11:0] CSR_MCAUSE = 12'h342;
+    localparam logic [11:0] CSR_MTVAL = 12'h343;
+    localparam logic [11:0] CSR_MIP = 12'h344;
+    localparam logic [11:0] CSR_TSELECT = 12'h7A0;
+    localparam logic [11:0] CSR_TDATA1 = 12'h7A1;
+    localparam logic [11:0] CSR_TDATA2 = 12'h7A2;
+    localparam logic [11:0] CSR_TDATA3 = 12'h7A3;
+    localparam logic [11:0] CSR_TINFO = 12'h7A4;
+    localparam logic [11:0] CSR_MCONTEXT = 12'h7A8;
+    localparam logic [11:0] CSR_MCYCLE = 12'hB00;
+    localparam logic [11:0] CSR_MINSTRET = 12'hB02;
+    localparam logic [11:0] CSR_MCYCLEH = 12'hB80;
+    localparam logic [11:0] CSR_MINSTRETH = 12'hB82;
+    localparam logic [11:0] CSR_MVENDORID = 12'hF11;
+    localparam logic [11:0] CSR_MARCHID = 12'hF12;
+    localparam logic [11:0] CSR_MIMPID = 12'hF13;
+    localparam logic [11:0] CSR_MHARTID = 12'hF14;
+    localparam logic [11:0] CSR_MCONFIGPTR = 12'hF15;
+    /* verilator lint_on UNUSEDPARAM */
+
     // A decoded instruction. Fields that the class does not use are 0, and a
     // register number is 0 when the instruction does not read or write that
     // register, so rd = 0 means "no result".
