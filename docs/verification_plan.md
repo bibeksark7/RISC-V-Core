@@ -27,7 +27,7 @@ Status values: **planned**, **in progress**, **done**, **gap** (documented, with
 
 | Layer | Tool | Runs in |
 |---|---|---|
-| Lint and synthesizability | `verilator --lint-only -Wall` and Yosys on every module (`scripts/check_rtl.py`) | fast CI |
+| Lint and synthesizability | `verilator --lint-only -Wall` and Yosys on every module, also in the configurations of `rtl/configurations.txt` (`scripts/check_rtl.py`) | fast CI |
 | Block unit tests | cocotb + pytest, Python reference models, constrained-random stimulus | fast CI |
 | ISA tests | riscv-tests (`rv32ui`, `rv32um`, and the machine-mode `rv32mi` tests; M4: `rv32ua`, `rv32si`, and the `rv32mi` tests that need M4 features) in co-simulation | fast CI |
 | Compliance | riscv-arch-test through ACT4, Sail 0.16 reference | nightly |
@@ -81,7 +81,7 @@ changed to set only the low 32 bits; no other test did.
 |---|---|---|---|---|---|
 | ISA-1 | RV32I | riscv-tests `rv32ui-p-*` except `ma_data` (below) | all pass in co-simulation | 2 | done |
 | ISA-2 | M extension | riscv-tests `rv32um-p-*`; division corner cases (divide by zero, overflow) | all pass; corner cases covered | 2 | done (`sw/directed/div_corners.S`) |
-| ISA-3 | Zicsr | riscv-tests `rv32mi-p-csr` and `rv32mi-p-mcsr`, CSR-1 | all pass | 2 | in progress: the riscv-tests pass; CSR-1 is open |
+| ISA-3 | Zicsr | riscv-tests `rv32mi-p-csr` and `rv32mi-p-mcsr`, CSR-1 | all pass | 2 | done |
 | ISA-4 | Zifencei | riscv-tests `rv32ui-p-fence_i`, self-modifying-code directed test | stores are fetched after FENCE.I | 2 | done (`sw/directed/fence_i.S`) |
 | ISA-5 | Every opcode | functional coverage bin per instruction | 100% of implemented instructions retired in co-simulation | 3 | planned |
 | ISA-6 | Machine-mode behavior | riscv-tests `rv32mi-p-*` that apply to M-mode only (table below) | all applicable tests pass in co-simulation | 2 | done |
@@ -94,10 +94,13 @@ the `rv32mi` tests `ma_addr` and `*-misaligned` and by TRAP-1. The other 41 `rv3
 it applies; `scripts/riscv_tests_on_spike.py` checks the list and runs every test on Spike alone
 (results in `reports/riscv_tests_spike.txt`).
 
-`scripts/riscv_tests_on_core.py` runs every test that applies on the core in lockstep, in each delay
-profile and with several seeds. `tb/harness/tests/test_core.py` runs this script, hello-world and the
-directed programs, and then mutants of the core (`tb/harness/tests/mutants.py`), each of which a named
-assertion or program must catch.
+`scripts/core_programs.py` runs every test that applies and every directed program (`sw/directed`) on
+the core in lockstep, in each delay profile and with several seeds. The seed also sets the random values
+that the core's registers hold before reset. The results are in `reports/core_programs.txt`.
+`tb/harness/tests/test_core.py` runs this script and hello-world, checks from the traces that the
+directed programs cover what the rows below ask for, and then runs mutants of the core
+(`tb/harness/tests/mutants.py`), each of which a named assertion or program must catch. The mutants
+of section 3.11 are part of the Phase 3 mutation report; some of them already exist in this list.
 
 The `rv32mi-p` tests in the pinned riscv-tests, and which ones apply from Phase 2:
 
@@ -122,21 +125,21 @@ The `rv32mi-p` tests in the pinned riscv-tests, and which ones apply from Phase 
 
 | ID | Feature | Method | Pass criterion / coverage | Phase | Status |
 |---|---|---|---|---|---|
-| TRAP-1 | Each exception cause 0, 1, 2, 3, 4, 5, 6, 7, 11 | directed test per cause and per access size; illegal words of every encoding length (low bits `00`, `01`, `10`, 32-bit, and longer prefixes) | `mcause`, `mepc`, `mtval`, `mstatus` match Spike | 2 | planned |
-| TRAP-2 | Priority | instructions with two possible exceptions (misaligned and out-of-region access) | the higher-priority cause is taken | 2 | planned |
-| TRAP-3 | Precision | exceptions behind every kind of older and younger instruction (in-order: in each stage; out-of-order: with full queues, during a mispredict) | no side effect from the trapping or any younger instruction | 2, 5 | planned |
-| TRAP-4 | MRET | return paths with MIE/MPIE combinations | state matches Spike | 2 | planned |
+| TRAP-1 | Each exception cause 0, 1, 2, 3, 4, 5, 6, 7, 11 | directed test per cause and per access size; illegal words of every encoding length (low bits `00`, `01`, `10`, 32-bit, and longer prefixes) | `mcause`, `mepc`, `mtval`, `mstatus` match Spike | 2 | done (`sw/directed/trap_causes.S`) |
+| TRAP-2 | Priority | instructions with two possible exceptions (misaligned and out-of-region access) | the higher-priority cause is taken | 2 | done (`sw/directed/trap_causes.S`) |
+| TRAP-3 | Precision | exceptions behind every kind of older and younger instruction (in-order: in each stage; out-of-order: with full queues, during a mispredict) | no side effect from the trapping or any younger instruction | 2, 5 | in progress: in-order core done (`sw/directed/trap_precision.S`); out-of-order core in Phase 5 |
+| TRAP-4 | MRET | return paths with MIE/MPIE combinations | state matches Spike | 2 | done (`sw/directed/trap_return.S`) |
 | TRAP-5 | Interrupts | CLINT timer, software, PLIC external; taken at every pipeline state | rule S8 used; `mcause`/`mepc` match | 10 | planned |
 
 ### 3.4 CSRs and counters (spec 4, 5)
 
 | ID | Feature | Method | Pass criterion / coverage | Phase | Status |
 |---|---|---|---|---|---|
-| CSR-1 | CSR map sweep | read all 4096 addresses; write all-ones, zero and seeded random patterns to each existing CSR and read back (random patterns reveal WARL legalization that two fixed patterns can miss) | trap/no-trap and every read value match Spike, with only rules S1-S3 and S6 used. Reads of synced addresses (`mcycle`(`h`), implemented `mhpmcounter`(`h`) and `mhpmevent`, `marchid`) are copied from the core, so co-simulation does not check their values: CNT-2, CNT-3 and CSR-2 check them with self-checking programs | 2 | planned |
-| CSR-2 | Reset values | self-checking program: read every CSR before any trap and compare with spec 4 in software, failing through `tohost` | every value matches spec 4, including the synced addresses | 2 | planned |
-| CNT-1 | `minstret` | compared on every read; trapping instructions not counted; write then read; a write just below a carry into `minstreth` | matches Spike with no sync | 2 | planned |
-| CNT-2 | `mcycle` | self-checking program (compares in software, fails through `tohost`): successive reads; write `mcycle` and `mcycleh` and read back; write a value just below a carry and read with the high-low-high loop | reads increase; a read-back is at least the written value and below it plus a loose bound (2^16, a sanity limit, not a latency); `mcycleh` increments at the carry; the high-low-high loop returns a consistent 64-bit value | 2 | planned |
-| CNT-3 | Custom counters | self-checking programs (compare in software, fail through `tohost`): write then read back every implemented `mhpmcounterN` and `mhpmcounterNh`; read every `mhpmeventN`; cause each event and read the counters and `mcycle` before and after | a read-back is at least the written value and below it plus a loose bound; each `mhpmeventN` reads its event ID (0 when not implemented). Flush counters (`mhpmcounter7`, `8`): the difference equals the known number of events. Stall counters (`mhpmcounter3` to `6`), whose values depend on memory delays: the count rises over a section that causes the stall, in a delay profile where it occurs; the load-use and multiply/divide counts do not change over a section without those instructions; the four differences together never exceed the `mcycle` difference | 2, 5 | planned |
+| CSR-1 | CSR map sweep | read all 4096 addresses; write all-ones, zero and seeded random patterns to each existing CSR and read back (random patterns reveal WARL legalization that two fixed patterns can miss) | trap/no-trap and every read value match Spike, with only rules S1-S3 and S6 used. Reads of synced addresses (`mcycle`(`h`), implemented `mhpmcounter`(`h`) and `mhpmevent`, `marchid`) are copied from the core, so co-simulation does not check their values: CNT-2, CNT-3 and CSR-2 check them with self-checking programs | 2 | done (`sw/directed/csr_sweep.S`) |
+| CSR-2 | Reset values | self-checking program: read every CSR before any trap and compare with spec 4 in software, failing through `tohost` | every value matches spec 4, including the synced addresses | 2 | done (`sw/directed/csr_reset.S`, with registers that start at random values) |
+| CNT-1 | `minstret` | compared on every read; trapping instructions not counted; write then read; a write just below a carry into `minstreth` | matches Spike with no sync | 2 | done (`sw/directed/counters.S`) |
+| CNT-2 | `mcycle` | self-checking program (compares in software, fails through `tohost`): successive reads; write `mcycle` and `mcycleh` and read back; write a value just below a carry and read with the high-low-high loop | reads increase; a read-back is at least the written value and below it plus a loose bound (2^16, a sanity limit, not a latency); `mcycleh` increments at the carry; the high-low-high loop returns a consistent 64-bit value | 2 | done (`sw/directed/counters.S`) |
+| CNT-3 | Custom counters | self-checking programs (compare in software, fail through `tohost`): write then read back every implemented `mhpmcounterN` and `mhpmcounterNh`; read every `mhpmeventN`; cause each event and read the counters and `mcycle` before and after | a read-back is at least the written value and below it plus a loose bound; each `mhpmeventN` reads its event ID (0 when not implemented). Flush counters (`mhpmcounter7`, `8`): the difference equals the known number of events. Stall counters (`mhpmcounter3` to `6`), whose values depend on memory delays: the count rises over a section that causes the stall, in a delay profile where it occurs; the load-use and multiply/divide counts do not change over a section without those instructions; the four differences together never exceed the `mcycle` difference | 2, 5 | in progress: the six M1 events done (`sw/directed/hpm_counters.S`); M2 events in Phase 5 |
 
 ### 3.5 Memory interface (spec 3.3)
 
@@ -144,7 +147,7 @@ The `rv32mi-p` tests in the pinned riscv-tests, and which ones apply from Phase 
 |---|---|---|---|---|---|
 | MEM-1 | Protocol | SVA on both ports (stable request while not ready, outstanding limit, one response per request) | no assertion failure in any run | 2 | done (`tb/sva/fetch_sva.sv`, `tb/sva/dmem_sva.sv`). Each part was seen to fail on each port: the stable request and the limit on mutants, a response without a request on the assertions alone (`tb/unit/port_sva`) |
 | MEM-2 | Back-pressure | random ready and response delays in every co-simulation run | all tests still pass; delay bins covered | 2 | done (`build/harness/port_stats.txt`) |
-| MEM-3 | PMA | accesses at region boundaries and outside every region | access fault raised before the access; no bus request issued | 2 | planned |
+| MEM-3 | PMA | accesses at region boundaries and outside every region | access fault raised before the access; no bus request issued | 2 | done (`sw/directed/pma_bounds.S`) |
 
 ### 3.6 Assertions
 
@@ -157,17 +160,17 @@ pointers, handshakes) are added with each block and listed in its unit-test row.
 | SVA-2 | RVFI channel rules: valid channels contiguous from channel 0, `rvfi_order` increases by one across channels and cycles, a trap packet is the youngest valid channel, a serializing instruction retires alone | 10.2 | no failure in any run; each part fires on a stub that breaks it | 1 (stub), 2, 6 | in progress: no failure on the in-order core; two channels on a core in Phase 6 |
 | SVA-3 | Disabled RVFI port is constant zero | 10.2 | holds in an `RVFI_EN` = 0 build; fires when one output bit is not 0 | 2 | done |
 | SVA-4 | A discarded memory response (fetch response after a redirect, load response after a squash) changes no state: no register write, no wakeup, no fetch-queue entry, no RVFI packet | 3.3 | no failure in any run; fires on mutant MUT-13 | 2 (fetch), 5 (load) | in progress: fetch side done on the core. The in-order core never squashes a load after its request, and an assertion checks that (`tb/sva/inorder_sva.sv`); load side in Phase 5 |
-| SVA-5 | In-order pipeline control: FENCE.I leaves MEM only when every data request has been answered; at most one stall counter counts in a cycle | 5.2, 7.6 | no failure in any run; each fires on a mutant | 2 | done (`tb/sva/inorder_sva.sv`) |
+| SVA-5 | In-order pipeline control: FENCE.I leaves MEM only when every data request has been answered; at most one stall counter counts in a cycle, and exactly one in every cycle in which no instruction moves from ID to EX | 5.2, 7.6 | no failure in any run; each fires on a mutant | 2 | done (`tb/sva/inorder_sva.sv`) |
 
 ### 3.7 In-order pipeline (spec 7)
 
 | ID | Feature | Method | Pass criterion / coverage | Phase | Status |
 |---|---|---|---|---|---|
-| PIPE-1 | Forwarding paths | random hazard-heavy programs | every path (MEM to EX, WB to EX, each operand) covered | 2, 3 | planned |
-| PIPE-2 | Load-use stall | directed and random | stall bin covered; results correct | 2 | planned |
-| PIPE-3 | Branch and jump flush | random branch-heavy programs | taken/not-taken per branch type covered | 2, 3 | planned |
-| PIPE-4 | Mul/div stall with hazards | random programs mixing M and dependent ALU ops | covered and correct | 2, 3 | planned |
-| PIPE-5 | CSR restart | CSR instructions followed by dependent instructions | correct values; restart counted | 2 | planned |
+| PIPE-1 | Forwarding paths | random hazard-heavy programs | every path (MEM to EX, WB to EX, each operand) covered | 2, 3 | in progress: directed program done (`sw/directed/hazards.S`); random programs and measured coverage in Phase 3 |
+| PIPE-2 | Load-use stall | directed and random | stall bin covered; results correct | 2 | done (`sw/directed/hazards.S`, `sw/directed/hpm_counters.S`); random programs follow with RAND-1 |
+| PIPE-3 | Branch and jump flush | random branch-heavy programs | taken/not-taken per branch type covered | 2, 3 | in progress: directed program done (`sw/directed/branches.S`); random programs and measured coverage in Phase 3 |
+| PIPE-4 | Mul/div stall with hazards | random programs mixing M and dependent ALU ops | covered and correct | 2, 3 | in progress: directed program done (`sw/directed/hazards.S`); random programs and measured coverage in Phase 3 |
+| PIPE-5 | CSR restart | CSR instructions followed by dependent instructions | correct values; restart counted | 2 | done (`sw/directed/csr_restart.S`; the count in `sw/directed/hpm_counters.S`) |
 | PIPE-6 | Decoder | cocotb test against a Python decode table: every opcode, `funct3` and `funct7` combination, plus random 32-bit words; the table and the Python instruction model are checked against Spike on 40000 random instructions | legal/illegal and decoded fields match the table | 2 | done (`tb/unit/decoder`) |
 | PIPE-7 | ALU and branch compare | cocotb test with a Python model, random and corner operands (0, -1, min, max, shift amounts 0 and 31) | model match | 2 | done (`tb/unit/alu`) |
 | PIPE-8 | Multiply/divide unit | cocotb test with a Python model, random and corner operands (divide by zero, `-2^31 / -1`), random issue timing, multiplies started in consecutive cycles, flushes at random times; once more with `RISCV_FORMAL_ALTOPS` | model match in both modes; result handshake never lost | 2 | done (`tb/unit/muldiv`) |
@@ -217,7 +220,7 @@ pointers, handshakes) are added with each block and listed in its unit-test row.
 | ID | Mutant | Must be killed by | Phase | Status |
 |---|---|---|---|---|
 | MUT-1 | forwarding from the wrong stage | PIPE-1, ISA-1 | 3 | planned |
-| MUT-2 | load-use stall removed | PIPE-2 | 3 | planned |
+| MUT-2 | load-use stall removed | CNT-3. No result changes: the instruction waits for the load in EX instead of ID, so only the counters show it | 3 | planned |
 | MUT-3 | trap does not squash a younger store | TRAP-3 | 3 | planned |
 | MUT-4 | `minstret` counts trapping instructions | CNT-1 | 3 | planned |
 | MUT-5 | wrong `mtval` for one cause | TRAP-1 | 3 | planned |

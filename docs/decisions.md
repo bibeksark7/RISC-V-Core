@@ -847,3 +847,60 @@ only when a mutant, or a driven input, has made it fail.
 **Reason.** The same as for the block tests (decision D-041): a check that cannot fail looks like one
 that passes, and later changes to the core or the tests could disable it unnoticed. The Phase 3 mutants
 extend the same list. An unchanged mutant is not built again, so repeated runs stay short.
+
+---
+
+## D-045: Core registers start at random values in the program runs
+
+**Decision.** `scripts/core_programs.py` and the mutant tests start the simulation with random values in
+every register and memory array of the design (`+verilator+rand+reset+2`). The run's seed sets them.
+
+**Alternatives.** Verilator's default, in which everything starts at 0; a unit test only.
+
+**Reason.** With everything at 0, a register whose reset is missing already holds its usual reset value,
+so the error cannot show. The mutant `hpm_counters_not_reset` passes the reset value program with the
+default and fails it with random values. Registers without a reset by design, such as the register file,
+hold random values too; Spike starts at 0, so the programs must write a register before they use it.
+
+---
+
+## D-046: Values copied from the core are checked by programs and an assertion
+
+**Decision.** Reads of `mcycle`, the custom counters, `mhpmevent` and `marchid` are copied from the core
+into Spike (spec section 11.3). Self-checking programs compare them in software. Flush counts must equal
+the number of events. Stall counts, which depend on memory delays, are checked by bounds in the programs
+and exactly by an assertion: a cycle in which no instruction moves from ID to EX counts as one kind of
+stall, and only one.
+
+**Alternatives.** A cycle-accurate model of the counters in the harness; exact stall counts in the
+programs for one fixed delay setting.
+
+**Reason.** Exact counts in a program would be hard-coded latencies and would not hold on the
+out-of-order core. A model would repeat the pipeline control and its mistakes. The assertion needs no
+delays: it states what the counters mean.
+
+---
+
+## D-047: RTL checks cover the configurations that are built
+
+**Decision.** `rtl/configurations.txt` lists parameter values and macros. `scripts/check_rtl.py` runs lint
+and Yosys on these besides each module's defaults: the core without RVFI (FPGA), with the arithmetic of
+riscv-formal, and in its smallest configuration.
+
+**Alternatives.** Defaults only; every combination of parameters.
+
+**Reason.** Code that is off by default is otherwise first compiled in Phase 3 or 4, where an error
+costs more. Every combination would take long and mostly check configurations that nobody builds.
+
+---
+
+## D-048: The core's program results are a committed report
+
+**Decision.** `reports/core_programs.txt` has one line per program, delay profile and seed, and the git
+tree hash of `rtl/`. The phase 2 checkpoint runs everything again and requires the same text. The script
+refuses to write a report when `rtl/` has uncommitted changes or git fails.
+
+**Alternatives.** Only the totals; a hash of the whole repository.
+
+**Reason.** The same seeds give the same delays and packets, so any difference means that the core, a
+program or the harness changed. The hash of `rtl/` alone does not change when only documents do.

@@ -63,10 +63,8 @@ the low 16 bits of the word, zero-extended. This applies to `mtval` and to `rvfi
 10.1). Every other word, including the prefixes of encodings longer than 32 bits, is reported in
 full (decision D-032).
 
-The `mtval` values are chosen to match the pinned Spike. The illegal-instruction value (the
-instruction bits) was observed in the CSR probe (section 4); the others are checked against
-Spike by directed tests in Phase 2 (verification plan TRAP-1). A difference found there is
-resolved by a change to this table, recorded in decisions.md.
+The `mtval` values match the pinned Spike. A directed program raises every cause in lockstep with it
+(verification plan TRAP-1).
 
 An instruction that raises an exception does not retire: it does not write its destination,
 does not access memory, and does not increment `minstret`. It is still reported on RVFI as a

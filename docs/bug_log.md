@@ -230,5 +230,21 @@ Each entry has:
   priority over load-use (spec section 5.2). Included in commit `rtl: add the five-stage in-order core`.
 - **Regression test:** the assertion `a_one_stall_cause` in `tb/sva/inorder_sva.sv` checks in every
   simulation that no cycle counts twice, and fires on the mutant
-  `load_use_counted_during_memory_stall`. The missing count is covered by the self-checking counter
-  programs (verification plan CNT-3), which are still to be written.
+  `load_use_counted_during_memory_stall`. The assertion `a_every_stall_counts` checks that no cycle
+  without an instruction is missed, and fires on the mutant `operand_wait_not_counted`, which puts the
+  missing count back.
+
+---
+
+## 12. An assertion had never been seen to fail
+- **Symptom:** none. The assertion `a_redirect_aligned` in `tb/sva/fetch_sva.sv` (a redirect target is a
+  multiple of 4) held in every run, but no test had ever made it fail, although the verification plan
+  requires that of every check.
+- **How found:** a new phase 2 checkpoint check, which looks for the message of every assertion in the
+  tests. It failed on its first run.
+- **Root cause:** the assertion was written with the fetch unit, whose tests cover the other assertions
+  of the file. Nothing compared the list of assertions with the list of messages that tests require.
+- **Fix:** a test drives the assertion's inputs with a misaligned target and requires the message, and
+  with an aligned one, which must pass. The assertion itself was correct. Commit `tests: require every
+  assertion to be seen failing`.
+- **Regression test:** `tb/unit/port_sva`, and the check `assertions_tested` in `scripts/checkpoint.sh`.
