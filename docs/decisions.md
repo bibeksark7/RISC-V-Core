@@ -755,3 +755,43 @@ combinational loops; a test keeps one broken module for each rule. Quartus accep
 small bounded proof with the module read by slang and its properties by the built-in reader passes,
 and fails for a wrong property. The cost is that the check needs the plugin, so CI installs Yosys
 from the same pinned release and not from a package.
+
+---
+
+## D-040: Fetch reserves buffer space before it issues a request
+
+**Decision.** The fetch unit issues a request only while the requests in flight plus the buffered
+instructions are fewer than `IMEM_MAX_OUTSTANDING`, using the counts at the start of the cycle. After
+a redirect it counts how many responses are stale and drops that many, the oldest first. A request
+that waits for `ready` when a redirect arrives stays on the bus, and the target is kept beside it
+(spec section 7.1).
+
+**Alternatives.** Issuing in the cycle in which a response frees a slot; a larger buffer than the
+limit; a tag or epoch bit on every request; waiting for all old responses before the first request
+for the target.
+
+**Reason.** The memory protocol has no `ready` for responses, so space must exist before the request
+goes out. With registered counts, no path runs from a memory response to a memory request in the same
+cycle, which matters once caches sit on the port. The cost is one lost cycle in three when the memory
+takes two cycles, and none when it takes one. Responses come in order, so a count identifies the
+stale ones; tags would add ports and store the same information. Waiting for the old responses
+would lengthen every taken branch.
+
+---
+
+## D-041: Unit tests keep deliberate errors, and the instruction model is checked against Spike
+
+**Decision.** Every block test has a list of deliberate RTL errors. The test applies each one to a copy
+of the source and requires the block's tests to fail with the expected message. A change that does
+not build, or that no longer matches the source, is a failure of the test itself. The Python model
+used by the decoder, ALU, branch and multiply/divide tests is compared with Spike on random single
+instructions (`tb/harness/spike_exec.cpp`).
+
+**Alternatives.** Trying errors by hand once; relying on the mutation tests of Phase 3; checking the
+blocks directly against Spike.
+
+**Reason.** A test that cannot fail looks the same as one that passes. Keeping the errors shows on
+every run that the tests still find them after later changes. The model and the RTL are written from
+the same reading of the ISA, so a misreading would pass a comparison between the two; Spike is
+independent. The model runs without Spike in the simulation, so block tests stay small and can reach
+unit-level cases such as back-pressure and flushes that no instruction stream controls.

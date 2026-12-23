@@ -136,7 +136,7 @@ The `rv32mi-p` tests in the pinned riscv-tests, and which ones apply from Phase 
 
 | ID | Feature | Method | Pass criterion / coverage | Phase | Status |
 |---|---|---|---|---|---|
-| MEM-1 | Protocol | SVA on both ports (stable request while not ready, outstanding limit, one response per request) | no assertion failure in any run | 2 | planned |
+| MEM-1 | Protocol | SVA on both ports (stable request while not ready, outstanding limit, one response per request) | no assertion failure in any run | 2 | in progress: fetch port done on the fetch unit alone (`tb/sva/fetch_sva.sv`) |
 | MEM-2 | Back-pressure | random ready and response delays in every co-simulation run | all tests still pass; delay bins covered | 2 | planned |
 | MEM-3 | PMA | accesses at region boundaries and outside every region | access fault raised before the access; no bus request issued | 2 | planned |
 
@@ -150,7 +150,7 @@ pointers, handshakes) are added with each block and listed in its unit-test row.
 | SVA-1 | Interrupt inputs stay 0 before M4 | 3.2 | no failure in any run; fires for each line driven with `--drive-irq` | 2 | in progress |
 | SVA-2 | RVFI channel rules: valid channels contiguous from channel 0, `rvfi_order` increases by one across channels and cycles, a trap packet is the youngest valid channel, a serializing instruction retires alone | 10.2 | no failure in any run; each part fires on a stub that breaks it | 1 (stub), 2, 6 | in progress |
 | SVA-3 | Disabled RVFI port is constant zero | 10.2 | holds in an `RVFI_EN` = 0 build | 2 | planned |
-| SVA-4 | A discarded memory response (fetch response after a redirect, load response after a squash) changes no state: no register write, no wakeup, no fetch-queue entry, no RVFI packet | 3.3 | no failure in any run; fires on mutant MUT-13 | 2 (fetch), 5 (load) | planned |
+| SVA-4 | A discarded memory response (fetch response after a redirect, load response after a squash) changes no state: no register write, no wakeup, no fetch-queue entry, no RVFI packet | 3.3 | no failure in any run; fires on mutant MUT-13 | 2 (fetch), 5 (load) | in progress: fetch side done on the fetch unit alone (`tb/sva/fetch_sva.sv`); on the core with the pipeline |
 
 ### 3.7 In-order pipeline (spec 7)
 
@@ -161,11 +161,12 @@ pointers, handshakes) are added with each block and listed in its unit-test row.
 | PIPE-3 | Branch and jump flush | random branch-heavy programs | taken/not-taken per branch type covered | 2, 3 | planned |
 | PIPE-4 | Mul/div stall with hazards | random programs mixing M and dependent ALU ops | covered and correct | 2, 3 | planned |
 | PIPE-5 | CSR restart | CSR instructions followed by dependent instructions | correct values; restart counted | 2 | planned |
-| PIPE-6 | Decoder | cocotb test against a Python decode table: every opcode, `funct3` and `funct7` combination, plus random 32-bit words | legal/illegal and decoded fields match the table | 2 | planned |
-| PIPE-7 | ALU and branch compare | cocotb test with a Python model, random and corner operands (0, -1, min, max, shift amounts 0 and 31) | model match | 2 | planned |
-| PIPE-8 | Multiply/divide unit | cocotb test with a Python model, random and corner operands (divide by zero, `-2^31 / -1`), random issue timing, multiplies started in consecutive cycles; once more with `RISCV_FORMAL_ALTOPS` | model match in both modes; result handshake never lost | 2 | planned |
-| PIPE-9 | CSR file | cocotb test: reset values, write masks, read-only and illegal addresses against the table in spec 4 | table match | 2 | planned |
-| PIPE-10 | Register file | cocotb test: random reads and writes, write-before-read in the same cycle, `x0` | model match; `x0` always reads 0 | 2 | planned |
+| PIPE-6 | Decoder | cocotb test against a Python decode table: every opcode, `funct3` and `funct7` combination, plus random 32-bit words; the table and the Python instruction model are checked against Spike on 40000 random instructions | legal/illegal and decoded fields match the table | 2 | done (`tb/unit/decoder`) |
+| PIPE-7 | ALU and branch compare | cocotb test with a Python model, random and corner operands (0, -1, min, max, shift amounts 0 and 31) | model match | 2 | done (`tb/unit/alu`) |
+| PIPE-8 | Multiply/divide unit | cocotb test with a Python model, random and corner operands (divide by zero, `-2^31 / -1`), random issue timing, multiplies started in consecutive cycles, flushes at random times; once more with `RISCV_FORMAL_ALTOPS` | model match in both modes; result handshake never lost | 2 | done (`tb/unit/muldiv`) |
+| PIPE-9 | CSR file | cocotb test: reset values, write masks, read-only and illegal addresses against the table in spec 4, trap entry, MRET and counters in random cycles; the table is checked against `reports/spike_csr_map.txt` | model match on every output | 2 | done (`tb/unit/csr_file`) |
+| PIPE-10 | Register file | cocotb test: random reads and writes, write-before-read in the same cycle, `x0` | model match; `x0` always reads 0 | 2 | done (`tb/unit/regfile`) |
+| PIPE-11 | Fetch unit and PMA check | cocotb test with random memory, decode and redirects, and directed redirects: while a request is stalled, with 1 and 2 requests in flight, a second redirect before the first target is requested; a full buffer; fetch faults | program order from each target with the right data; each kind of redirect seen more than 20 times in the random test; MEM-1 (fetch side) and SVA-4 hold | 2 | done (`tb/unit/fetch_unit`, `tb/unit/pma_check`) |
 
 ### 3.8 Out-of-order core (spec 8)
 
@@ -219,7 +220,7 @@ pointers, handshakes) are added with each block and listed in its unit-test row.
 | MUT-10 | forwarding from the wrong store | OOO-9 | 7 | planned |
 | MUT-11 | load passes an older store with an unknown address | OOO-10 | 7 | planned |
 | MUT-12 | checkpoint taken before the branch's own rename, so it misses a JALR's `rd` mapping | OOO-2, OOO-5, FORM-3 | 5 | planned |
-| MUT-13 | discard of a stale memory response removed (fetch after a redirect, load after a squash) | SVA-4, MEM-2 co-simulation | 2 (fetch), 5 (load) | planned |
+| MUT-13 | discard of a stale memory response removed (fetch after a redirect, load after a squash) | SVA-4, MEM-2 co-simulation | 2 (fetch), 5 (load) | in progress: fetch side killed by SVA-4 and by the model comparison in `tb/unit/fetch_unit` |
 
 More mutants are added with each block. A surviving mutant is a test gap and is either fixed by
 a new test or recorded here as a gap with its reason.
