@@ -271,6 +271,13 @@ M1 events:
 | `mhpmcounter7` | 5 | pipeline flushes from taken branches and jumps |
 | `mhpmcounter8` | 6 | pipeline flushes from traps, MRET, FENCE.I and CSR instructions |
 
+**Attribution.** `mhpmcounter3` to `mhpmcounter6` divide the stall cycles by cause: each cycle adds
+to at most one of them. When several causes hold in the same cycle, the oldest stalled instruction
+decides, so the order is data memory, then multiply/divide, then load-use, then fetch. Cycles in
+which decode has no instruction because of an earlier flush count as fetch stalls.
+`mhpmcounter7` and `mhpmcounter8` count flush events, not cycles, and are independent of the others
+(decision D-036).
+
 The out-of-order core keeps these IDs where they still apply and adds its own (ROB full, each
 issue queue full, free list empty, load or store queue full, branch mispredicts). The M2 event
 table is fixed in Phase 5 and added here with a decision record.

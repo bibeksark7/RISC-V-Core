@@ -682,3 +682,21 @@ make a broken invariant in the RTL look like an ordinary failing test. Status 3 
 itself is broken, while a failed assertion is a finding about the core. The interrupt inputs are
 unused until M4 and the harness holds them at 0, so without a way to drive one, the assertion on
 them could never be seen to fail.
+
+---
+
+## D-036: At most one stall counter counts in a cycle
+
+**Decision.** Each cycle adds to at most one of the four stall counters. If several causes hold, the
+oldest stalled instruction decides: data memory, multiply/divide, load-use, fetch (spec section
+5.2). The tests check exact counts for the two flush counters only, and relations for the stall
+counters.
+
+**Alternatives.** Counting every cause that holds in a cycle; exact expected values for the stall
+counters.
+
+**Reason.** The performance study needs a stall breakdown whose parts add up. If causes were counted
+independently, a cycle in which a slow load and a fetch miss overlap would count twice. The oldest
+stalled instruction is the one that holds up retirement, and removing a younger cause would not make
+the core faster in that cycle. Stall cycles depend on memory delays, and no test may depend on
+latencies, so the tests check what holds for any delay.
