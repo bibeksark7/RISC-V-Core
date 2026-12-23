@@ -39,7 +39,7 @@ CSRS = ["mstatus", "misa", "mie", "mtvec", "mscratch", "mepc", "mcause", "mtval"
 CSRS += ["mcycle", "minstret"]
 PARTS = ["rmask", "wmask", "rdata", "wdata"]
 FIELDS = ["insn", "trap", "rd_addr", "rd_wdata", "pc_rdata", "pc_wdata", "mem_addr"]
-FIELDS += ["mem_rmask", "mem_wmask", "mem_rdata", "mem_wdata"]
+FIELDS += ["mem_rmask", "mem_wmask", "mem_rdata", "mem_wdata", "rs1_rdata", "rs2_rdata"]
 ALL32 = 0xFFFF_FFFF
 ALL64 = (1 << 64) - 1
 ECALL, EBREAK = 0x0000_0073, 0x0010_0073
@@ -98,6 +98,11 @@ def plain(r):
     """An ALU instruction with a destination register, late in the run (after
     the traps), so that a checker stopping too early cannot pass."""
     return not r["tags"] and r["rd"] != 0 and r["order"] >= 100
+
+
+def plain_with(reg, zero=False):
+    """A plain instruction whose source rs1 or rs2 is x0 (zero) or is not."""
+    return lambda r: plain(r) and (r[reg] == 0) == zero
 
 
 def word(kind):
@@ -214,6 +219,17 @@ def test_each_sync_rule_is_needed(prog, tmp_path, rule):
     assert f" {rule} " not in "".join(line for line in r.stderr.splitlines() if " SYNC " in line)
 
 
+def test_short_encodings_report_16_bits(prog, tmp_path):
+    """mtval and rvfi_insn of an illegal 16-bit encoding (spec 1.1). The run
+    passes, so Spike reports the same values."""
+    r, trace = run_cosim(prog, 1, tmp_path)
+    assert r.returncode == STATUS["pass"], r.stderr
+    for bits in ("00000001", "00008002", "1234501f"):
+        line = next(t for t in trace if f" insn={bits} " in t)
+        assert " trap " in line
+        assert re.search(rf"csr\.mtval=ffffffff/ffffffff:[0-9a-f]{{8}}/{bits}( |$)", line)
+
+
 def test_minstret_difference_is_a_mismatch(prog, tmp_path):
     """minstret is compared, never synced (spec 11.4)."""
     at = prog.first(csr("b02", "csr_read"))
@@ -236,6 +252,10 @@ INJECTIONS = [
     ("trap cleared", "trap", fault_load, 1, "trap:"),
     ("rd_addr", "rd_addr", plain, 1, "rd_addr:"),
     ("rd_wdata", "rd_wdata", plain, 1, "rd_wdata:"),
+    ("rs1_rdata", "rs1_rdata", plain_with("rs1"), 1, "rs1_rdata:"),
+    ("rs2_rdata", "rs2_rdata", word("store"), 1, "rs2_rdata:"),
+    ("rs1_rdata of x0", "rs1_rdata", plain_with("rs1", zero=True), 1, "rs1_rdata:"),
+    ("rs2_rdata of x0", "rs2_rdata", plain_with("rs2", zero=True), 1, "rs2_rdata:"),
     ("mem_addr", "mem_addr", word("load"), 0x4, "mem_addr:"),
     ("mem_rmask", "mem_rmask", word("load"), 0x1, "mem_rmask:"),
     ("mem_wmask", "mem_wmask", word("store"), 0x1, "mem_wmask:"),
@@ -372,7 +392,11 @@ def test_spike_ram_size_follows_the_harness(prog, tmp_path):
 
 
 def test_cosim_options_rejected(prog):
-    for args in (["--no-sync", "S5"], ["--ram-bytes", "8256"], ["--num-hpm", "30"]):
+    for args in (
+        ["--no-sync", "S5"],
+        ["--ram-bytes", "8256"],
+        ["--num-hpm", "30"],
+    ):
         r = run([vtb(1), *args, prog.elf])
         assert r.returncode == STATUS["error"], args
         assert "harness: ERROR" in r.stderr

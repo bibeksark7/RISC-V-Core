@@ -14,6 +14,9 @@
  *     (marchid);
  *   - traps under rule W2: ECALL, EBREAK, a write to a read-only CSR, an
  *     illegal instruction; each returns through MRET (rule W2 for mstatus);
+ *   - illegal words of other encoding lengths: two 16-bit encodings, whose
+ *     instruction bits are their low 16 bits only, and the prefix of a 48-bit
+ *     one, reported in full (spec 1.1);
  *   - INF-7: loads from 0x0 (debug module), 0x1000 (boot ROM), 0x0200_0000
  *     (CLINT) and the first address past RAM fault on Spike; `mip` reads 0;
  *     the last word of RAM can be read;
@@ -85,6 +88,9 @@ _start:
     ebreak
     csrw    marchid, x0
     .word   0
+    .word   0x12340001
+    .word   0xabcd8002
+    .word   0x1234501f
 
     /* INF-7: these loads fault on Spike; the last word of RAM does not. */
     lw      x11, 0(x0)
@@ -130,9 +136,14 @@ _start:
 1:
     j       1b
 
-    /* Trap handler: skip the trapping instruction. */
+    /*
+     * Trap handler: skip the trapping instruction. It starts with an ordinary
+     * instruction, so that a trap can be paired with it to break only the rule
+     * that a trap is the youngest packet in its cycle.
+     */
     .align  2
 handler:
+    nop
     csrr    x29, mcause
     csrr    x30, mepc
     csrr    x31, mtval

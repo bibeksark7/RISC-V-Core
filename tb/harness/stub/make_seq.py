@@ -29,14 +29,18 @@ Outputs, in OUT_DIR:
 
 Records are paired for NRET = 2 greedily: a record joins the one before it
 unless that one is a store (a store goes to the data port after its group
-retires, as on the real cores) or a trap (a trap is the youngest packet in
-its cycle, spec 10.2).
+retires, as on the out-of-order core) or a trap (a trap is the youngest
+packet in its cycle, spec 10.2), or either of the two is a serializing
+instruction (it retires alone, spec 8.5 and 10.2). --pair-traps and
+--pair-serializing each ignore one of the last two rules, to show that the
+assertions on them fire (verification plan SVA-2).
 
 --minstret-skew ORDER makes the model count one extra retired instruction
 from record ORDER on, to show that a minstret difference is a mismatch and
 not synced (verification plan INF-6).
 
-Usage: make_seq.py [--max-records N] [--minstret-skew ORDER] ELF OUT_DIR
+Usage: make_seq.py [--max-records N] [--minstret-skew ORDER] [--pair-traps]
+                   [--pair-serializing] ELF OUT_DIR
 """
 
 import argparse
@@ -174,6 +178,13 @@ class Record:
     def mask(self) -> int:
         return (1 << (1 << self.size)) - 1
 
+    def serializing(self) -> bool:
+        """CSR accesses, ECALL, EBREAK, MRET, WFI, FENCE, FENCE.I (spec 8.5).
+        An illegal instruction with one of these opcodes is not one of them."""
+        if self.insn & 0x7F not in (0x0F, 0x73):
+            return False
+        return not self.trap or self.insn in (0x0000_0073, 0x0010_0073)
+
 
 class Trap(Exception):
     def __init__(self, cause: int, tval: int):
@@ -293,6 +304,8 @@ class Model:
     def step(self) -> Record:
         pc = self.pc
         insn = self.read(pc, 4)
+        if insn & 3 != 3:  # a 16-bit encoding: only its own bits (spec 1.1)
+            insn &= 0xFFFF
         r = Record(pc=pc, insn=insn, next_pc=(pc + 4) & MASK32)
         before = [self.port_value(i) for i in range(len(PORT_CSRS))]
         for i in range(I_MCYCLE):  # R1
@@ -524,6 +537,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--max-records", type=int, default=200)
     ap.add_argument("--minstret-skew", type=int, default=-1, metavar="ORDER")
+    ap.add_argument("--pair-traps", action="store_true")
+    ap.add_argument("--pair-serializing", action="store_true")
     ap.add_argument("elf", type=Path)
     ap.add_argument("out_dir", type=Path)
     args = ap.parse_args()
@@ -536,9 +551,14 @@ def main() -> int:
     end = model.end or "limit"
 
     # Pair records for NRET = 2.
+    def can_pair(a: Record, b: Record) -> bool:
+        if a.op == OP_STORE or (a.trap and not args.pair_traps):
+            return False
+        return args.pair_serializing or not (a.serializing() or b.serializing())
+
     i = 0
     while i < len(records):
-        if records[i].op != OP_STORE and not records[i].trap and i + 1 < len(records):
+        if i + 1 < len(records) and can_pair(records[i], records[i + 1]):
             records[i + 1].group = True
             i += 2
         else:
@@ -559,7 +579,16 @@ def main() -> int:
         (out / f"trace-nret{nret}.txt").write_text("".join(line + "\n" for line in lines))
     (out / "expect.txt").write_text(f"{end}\nconsole:\n{model.console}")
     info = [
-        {"order": n, "pc": r.pc, "insn": r.insn, "rd": r.rd, "tags": r.tags}
+        {
+            "order": n,
+            "pc": r.pc,
+            "insn": r.insn,
+            "rd": r.rd,
+            "rs1": r.rs1,
+            "rs2": r.rs2,
+            "serializing": r.serializing(),
+            "tags": r.tags,
+        }
         for n, r in enumerate(records)
     ]
     (out / "records.json").write_text(json.dumps(info, indent=1) + "\n")

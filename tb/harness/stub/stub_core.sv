@@ -12,7 +12,10 @@
 //   3. retire the record on RVFI; with NRET = 2, a record flagged "group"
 //      retires in channel 1 together with the record before it;
 //   4. for a store, write the data port after retirement (stores reach the
-//      port only after they commit, as on the real cores, spec section 6).
+//      port only after they commit, as on the out-of-order core, spec section
+//      6). With +stub_late_store the order is reversed: the store is written
+//      first and retires after its response, as on the in-order core, which
+//      writes from MEM and reports from WB.
 // One request is outstanding per port at a time. After the last record the
 // stub stays idle (a sequence without an exit therefore times out).
 //
@@ -34,13 +37,15 @@
 //   channel_gap  (NRET = 2) the first single packet from order 4 on retires
 //                in channel 1 with channel 0 empty
 //   rd_flip      the packet with order 2 reports rd_wdata with bit 0 flipped
+//   lose_exit    (with +stub_late_store) the last record, the exit store, is
+//                written but never retires
 //
 // +stub_inject=<field> +stub_inject_order=<n> +stub_inject_xor=<hex> flips
 // the bits <hex> of one RVFI field in the packet with order <n>, to show that
 // the lockstep checker catches it (verification plan INF-5). Fields: 0 insn,
 // 1 trap, 2 rd_addr, 3 rd_wdata, 4 pc_rdata, 5 pc_wdata, 6 mem_addr,
-// 7 mem_rmask, 8 mem_wmask, 9 mem_rdata, 10 mem_wdata, and 16+4i+j for CSR i,
-// part j (numbered as in the record format).
+// 7 mem_rmask, 8 mem_wmask, 9 mem_rdata, 10 mem_wdata, 11 rs1_rdata, 12 rs2_rdata, and
+// 16+4i+j for CSR i, part j (numbered as in the record format).
 //
 // Testbench only: not synthesizable ($readmemh from a plusarg path).
 module stub_core #(
@@ -144,6 +149,7 @@ module stub_core #(
     localparam logic [31:0] BLOCK_MASK = ~(32'(FETCH_WIDTH * 4) - 32'd1);
     localparam logic [1:0] OP_LOAD = 2'd1, OP_STORE = 2'd2;
     localparam int FAULT_NONE = 0, FAULT_ORDER_SKIP = 1, FAULT_CHANNEL_GAP = 2, FAULT_RD_FLIP = 3;
+    localparam int FAULT_LOSE_EXIT = 4;
 
     typedef enum logic [2:0] {
         S_FETCH_REQ,
@@ -180,6 +186,7 @@ module stub_core #(
 
     logic [31:0] seq_mem[SEQ_MAX*ENTRY_WORDS];
     int          fault_sel;
+    logic        late_store;
     int          inject_field;
     logic [63:0] inject_order;
     logic [63:0] inject_xor;
@@ -189,6 +196,7 @@ module stub_core #(
         string fault;
         for (int i = 0; i < SEQ_MAX * ENTRY_WORDS; i++) seq_mem[i] = '0;
         fault_sel    = FAULT_NONE;
+        late_store   = $test$plusargs("stub_late_store") != 0;
         inject_field = -1;
         inject_order = '0;
         inject_xor   = '0;
@@ -203,6 +211,7 @@ module stub_core #(
             if (fault == "order_skip") fault_sel = FAULT_ORDER_SKIP;
             else if (fault == "channel_gap") fault_sel = FAULT_CHANNEL_GAP;
             else if (fault == "rd_flip") fault_sel = FAULT_RD_FLIP;
+            else if (fault == "lose_exit") fault_sel = FAULT_LOSE_EXIT;
             else $fatal(1, "stub_core: unknown +stub_fault=%s", fault);
         end
     end
@@ -258,7 +267,8 @@ module stub_core #(
         next_group     = next_flags[19];
 
         cur_pkt           = '0;
-        cur_pkt.insn      = insn_q;
+        // A word whose low bits are not 11 is a 16-bit encoding (spec 1.1).
+        cur_pkt.insn      = (insn_q[1:0] == 2'b11) ? insn_q : {16'd0, insn_q[15:0]};
         cur_pkt.trap      = cur_flags[20];
         cur_pkt.rd_addr   = cur_flags[4:0];
         cur_pkt.rs1_addr  = cur_flags[9:5];
@@ -335,6 +345,8 @@ module stub_core #(
                 8:  r.mem_wmask = p.mem_wmask ^ inject_xor[3:0];
                 9:  r.mem_rdata = p.mem_rdata ^ inject_xor[31:0];
                 10: r.mem_wdata = p.mem_wdata ^ inject_xor[31:0];
+                11: r.rs1_rdata = p.rs1_rdata ^ inject_xor[31:0];
+                12: r.rs2_rdata = p.rs2_rdata ^ inject_xor[31:0];
                 default: begin
                     for (int i = 0; i < NUM_CSRS; i++) begin
                         for (int j = 0; j < 4; j++) begin
@@ -401,8 +413,10 @@ module stub_core #(
                 end
                 S_FETCH_WAIT: begin
                     if (i_imem_rsp_valid) begin
-                        insn_q  <= fetched_word;
-                        state_q <= (cur_op == OP_LOAD) ? S_LOAD_REQ : S_COMPLETE;
+                        insn_q <= fetched_word;
+                        if (cur_op == OP_LOAD) state_q <= S_LOAD_REQ;
+                        else if (cur_op == OP_STORE && late_store) state_q <= S_STORE_REQ;
+                        else state_q <= S_COMPLETE;
                     end
                 end
                 S_LOAD_REQ: begin
@@ -422,7 +436,7 @@ module stub_core #(
                         state_q     <= S_FETCH_REQ;
                     end else begin
                         buf_valid_q <= 1'b0;
-                        if (cur_op == OP_STORE) begin
+                        if (cur_op == OP_STORE && !late_store) begin
                             state_q <= S_STORE_REQ;
                         end else begin
                             idx_q   <= idx_q + 32'd1;
@@ -435,8 +449,14 @@ module stub_core #(
                 end
                 S_STORE_WAIT: begin
                     if (i_dmem_rsp_valid) begin
-                        idx_q   <= idx_q + 32'd1;
-                        state_q <= S_FETCH_REQ;
+                        if (!late_store) begin
+                            idx_q   <= idx_q + 32'd1;
+                            state_q <= S_FETCH_REQ;
+                        end else if (fault_sel == FAULT_LOSE_EXIT && !next_valid) begin
+                            state_q <= S_DONE;
+                        end else begin
+                            state_q <= S_COMPLETE;
+                        end
                     end
                 end
                 default: state_q <= S_DONE;

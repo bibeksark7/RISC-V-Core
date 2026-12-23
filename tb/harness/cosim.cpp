@@ -153,7 +153,8 @@ bool Cosim::check(const RvfiPacket &core) {
     for (unsigned i = 0; i < RVFI_NUM_CSRS; i++) {
         before[i] = spike_.csr(CSR_ADDR[i]);
     }
-    // Source registers, for the trace only (not compared, spec 11.2).
+    // Source registers: the values are compared, for the numbers the core
+    // reports (spec 11.2); x0 reads 0.
     exp.rs1_addr = core.rs1_addr;
     exp.rs2_addr = core.rs2_addr;
     exp.rs1_rdata = spike_.xreg(core.rs1_addr & 0x1F);
@@ -288,6 +289,8 @@ bool Cosim::check(const RvfiPacket &core) {
     cmp("trap", core.trap, exp.trap, 1);
     cmp("rd_addr", core.rd_addr, exp.rd_addr, 2);
     cmp("rd_wdata", core.rd_wdata, exp.rd_wdata, 8);
+    cmp("rs1_rdata", core.rs1_rdata, exp.rs1_rdata, 8);
+    cmp("rs2_rdata", core.rs2_rdata, exp.rs2_rdata, 8);
     cmp("mem_rmask", core.mem_rmask, exp.mem_rmask, 1);
     cmp("mem_wmask", core.mem_wmask, exp.mem_wmask, 1);
     if (exp.mem_rmask != 0 || exp.mem_wmask != 0 || core.mem_rmask != 0 || core.mem_wmask != 0) {
