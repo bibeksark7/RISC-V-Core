@@ -12,6 +12,8 @@
 # RAM size of the build (spec 11.5). VARIANTS lists the variants and RTL is the
 # folder with the core's sources; the mutant tests (tests/test_core.py) build one
 # variant from a changed copy of it into another BUILD folder.
+# COPT replaces the compiler's optimization of the simulated core; the mutants, which
+# run short programs, are built with -O0.
 # At most JOBS jobs run in parallel (default 2), one per variant or C++ file. PYTHON is
 # the interpreter with the project's requirements (default: the .venv folder).
 # SPIKE_DIR is the Spike installation the harness links for co-simulation
@@ -48,6 +50,7 @@ export UNIT_OBJECT_CACHE ?= $(ROOT)/build/harness/object_cache
 SVA_SRCS := $(addprefix ../sva/,irq_sva.sv rvfi_sva.sv rvfi_off_sva.sv bind_tb_top.sv)
 
 RAM_BYTES ?= 16777216
+COPT      ?=
 
 SHARED_OBJS  := $(addprefix $(OBJ)/,cosim.o elf_loader.o htif.o mem_port.o memory.o rvfi.o spike_model.o)
 HARNESS_HDRS := $(wildcard *.h)
@@ -92,7 +95,7 @@ $(BUILD)/$(call name,$(1))/Vtb: main.cpp $(HARNESS_HDRS) $(SHARED_OBJS) tb_top.s
 	MAKEFLAGS=s MFLAGS= $(VERILATOR) --cc --exe --assert --build -j 1 -Wall $(call vopts,$(1)) \
 	    --Mdir $(BUILD)/$(call name,$(1)) -o Vtb \
 	    -CFLAGS "$(CXXWARN) -I$(CURDIR) $(SPIKE_CFLAGS) -DHARNESS_NRET=$(call nret,$(1)) -DHARNESS_FETCH_WIDTH=$(call fw,$(1)) -DHARNESS_RAM_BYTES=$(RAM_BYTES)u -DHARNESS_RVFI=$(if $(call norvfi,$(1)),0,1) $(if $(call pma,$(1)),-DHARNESS_FIXED_RAM)" \
-	    -LDFLAGS "$(SPIKE_LIBS)" \
+	    -LDFLAGS "$(SPIKE_LIBS)" $(if $(COPT),-MAKEFLAGS "OPT_FAST=$(COPT) OPT_SLOW=$(COPT)") \
 	    tb_top.sv $(call srcs,$(1)) $(SVA_SRCS) $(CURDIR)/main.cpp $(SHARED_OBJS)
 endef
 $(foreach v,$(VARIANTS),$(eval $(call variant_rule,$(v))))
