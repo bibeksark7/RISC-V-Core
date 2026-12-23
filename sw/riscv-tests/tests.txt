@@ -1,0 +1,78 @@
+# riscv-tests programs built for the core, and what each one must do.
+#
+# Every test that the pinned riscv-tests lists for these suites appears here;
+# scripts/riscv_tests_on_spike.py fails if one is missing or unknown. Columns:
+#   suite, test
+#   core    yes: must pass on the core in co-simulation; no: does not apply
+#           (docs/verification_plan.md, the notes under the ISA rows)
+#   spike   result on Spike alone in the co-simulation configuration
+#           (spec 11.1): pass or fail
+#   reason  for tests that do not apply
+rv32ui add               yes  pass
+rv32ui addi              yes  pass
+rv32ui and               yes  pass
+rv32ui andi              yes  pass
+rv32ui auipc             yes  pass
+rv32ui beq               yes  pass
+rv32ui bge               yes  pass
+rv32ui bgeu              yes  pass
+rv32ui blt               yes  pass
+rv32ui bltu              yes  pass
+rv32ui bne               yes  pass
+rv32ui fence_i           yes  pass
+rv32ui jal               yes  pass
+rv32ui jalr              yes  pass
+rv32ui lb                yes  pass
+rv32ui lbu               yes  pass
+rv32ui ld_st             yes  pass
+rv32ui lh                yes  pass
+rv32ui lhu               yes  pass
+rv32ui lui               yes  pass
+rv32ui lw                yes  pass
+rv32ui ma_data           no   fail  needs misaligned loads and stores to work without a trap
+rv32ui or                yes  pass
+rv32ui ori               yes  pass
+rv32ui sb                yes  pass
+rv32ui sh                yes  pass
+rv32ui simple            yes  pass
+rv32ui sll               yes  pass
+rv32ui slli              yes  pass
+rv32ui slt               yes  pass
+rv32ui slti              yes  pass
+rv32ui sltiu             yes  pass
+rv32ui sltu              yes  pass
+rv32ui sra               yes  pass
+rv32ui srai              yes  pass
+rv32ui srl               yes  pass
+rv32ui srli              yes  pass
+rv32ui st_ld             yes  pass
+rv32ui sub               yes  pass
+rv32ui sw                yes  pass
+rv32ui xor               yes  pass
+rv32ui xori              yes  pass
+
+rv32um div               yes  pass
+rv32um divu              yes  pass
+rv32um mul               yes  pass
+rv32um mulh              yes  pass
+rv32um mulhsu            yes  pass
+rv32um mulhu             yes  pass
+rv32um rem               yes  pass
+rv32um remu              yes  pass
+
+rv32mi breakpoint        yes  pass
+rv32mi csr               yes  pass
+rv32mi illegal           yes  pass
+rv32mi instret_overflow  yes  pass
+rv32mi lh-misaligned     yes  pass
+rv32mi lw-misaligned     yes  pass
+rv32mi ma_addr           yes  pass
+rv32mi ma_fetch          yes  pass
+rv32mi mcsr              yes  pass
+rv32mi pmpaddr           no   fail  needs PMP
+rv32mi sbreak            yes  pass
+rv32mi scall             yes  pass
+rv32mi sh-misaligned     yes  pass
+rv32mi shamt             yes  pass
+rv32mi sw-misaligned     yes  pass
+rv32mi zicntr            no   fail  needs the Zicntr counters
