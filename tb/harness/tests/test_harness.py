@@ -328,6 +328,24 @@ def test_timeout(stub_programs, tmp_path, nret):
     assert r.stdout == "stub ok\n"
 
 
+# ------------------------------------------------------------------ INF-9
+
+
+def test_ram_size_must_match_the_core(stub_programs, tmp_path):
+    """The stub-fixed-ram build stands for a core with a PMA table: its RAM
+    size is fixed at 16 MiB when it is built (spec 11.5)."""
+    prog = stub_programs["pass"]
+    cmd = [BUILD / "stub-fixed-ram" / "Vtb", prog.elf, f"+stub_seq={prog.seq}"]
+    for extra in ([], ["--ram-bytes", str(16 << 20)]):
+        r = run([*cmd, *extra])
+        assert r.returncode == STATUS["pass"], r.stderr
+    for size in (8 << 20, 32 << 20):
+        r = run([*cmd, "--ram-bytes", str(size)])
+        assert r.returncode == STATUS["error"], r.stderr
+        assert f"--ram-bytes {size} differs from the core's RAM size, 16777216" in r.stderr
+        assert r.stdout == ""  # rejected before the run starts
+
+
 # ------------------------------------------------------------- options
 
 

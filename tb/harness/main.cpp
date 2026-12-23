@@ -1,5 +1,5 @@
 // Test harness: runs a program on the core under test (spec sections 3, 6,
-// 10 and 11, verification plan INF-1 to INF-10).
+// 10 and 11, verification plan INF-1 to INF-11).
 //
 //   Vtb [options] <program.elf> [+plusargs for the simulation]
 //
@@ -49,10 +49,20 @@
 #ifndef HARNESS_FETCH_WIDTH
 #error "HARNESS_FETCH_WIDTH must match the FETCH_WIDTH parameter of the build"
 #endif
+#ifndef HARNESS_RAM_BYTES
+#error "HARNESS_RAM_BYTES must match the RAM_BYTES parameter of the build"
+#endif
 
 namespace {
 
 constexpr uint32_t RAM_BASE = 0x80000000u;
+constexpr uint32_t BUILD_RAM_BYTES = HARNESS_RAM_BYTES;
+// A core with a PMA table has its RAM size fixed when it is built (spec 11.5).
+#ifdef HARNESS_FIXED_RAM
+constexpr bool FIXED_RAM = true;
+#else
+constexpr bool FIXED_RAM = false;
+#endif
 constexpr uint32_t RESET_PC = 0x80000000u;
 constexpr unsigned RESET_CYCLES = 4;
 // Longest wait for the packet of the exit store after its write (spec 6).
@@ -65,7 +75,7 @@ struct Options {
     std::string trace;
     uint64_t max_cycles = 1000000;
     uint64_t seed = 1;
-    uint32_t ram_bytes = 16u << 20;
+    uint32_t ram_bytes = BUILD_RAM_BYTES;
     bool load_only = false;
     double imem_ready = 0.7, dmem_ready = 0.7;
     unsigned imem_lat_min = 1, imem_lat_max = 4;
@@ -76,10 +86,13 @@ struct Options {
 
 void usage() {
     std::cerr << "usage: Vtb [options] <program.elf> [+plusargs]\n"
+                 "  (RAM size of this build: "
+              << BUILD_RAM_BYTES << " bytes" << (FIXED_RAM ? ", fixed" : "")
+              << ")\n"
                  "  --trace FILE          write every RVFI packet to FILE\n"
                  "  --max-cycles N        cycle limit (default 1000000)\n"
                  "  --seed N              seed for the memory models (default 1)\n"
-                 "  --ram-bytes N         RAM size (default 16 MiB)\n"
+                 "  --ram-bytes N         RAM size (default: that of the build)\n"
                  "  --imem-ready P        probability that imem ready is high (default 0.7)\n"
                  "  --dmem-ready P        same for dmem (default 0.7)\n"
                  "  --imem-lat MIN:MAX    imem response latency in cycles (default 1:4)\n"
@@ -192,6 +205,11 @@ Options parse_args(int argc, char **argv) {
     }
     if (o.elf.empty()) {
         bad_option("no program given");
+    }
+    if (FIXED_RAM && o.ram_bytes != BUILD_RAM_BYTES) {
+        bad_option("--ram-bytes " + std::to_string(o.ram_bytes) + " differs from the core's RAM size, " +
+                   std::to_string(BUILD_RAM_BYTES) + "; build the harness with RAM_BYTES=" +
+                   std::to_string(o.ram_bytes));
     }
     if (o.cosim && o.ram_bytes % 4096 != 0) {
         bad_option("--ram-bytes must be a multiple of 4096 with co-simulation (Spike's page size)");

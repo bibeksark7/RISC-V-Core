@@ -51,7 +51,12 @@
 module stub_core #(
     parameter int NRET        = 1,
     parameter int FETCH_WIDTH = 1,
-    parameter int SEQ_MAX     = 1024
+    parameter int SEQ_MAX     = 1024,
+    // Accepted so that the stub can stand for a core with a PMA table; the
+    // stub has no table and ignores it.
+    /* verilator lint_off UNUSEDPARAM */
+    parameter logic [0:0][31:0] PMA_SIZE = 32'h0100_0000
+    /* verilator lint_on UNUSEDPARAM */
 ) (
     input  logic                      clk,
     input  logic                      rst,
