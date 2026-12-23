@@ -300,7 +300,7 @@ squashed. A write of a nonzero value is a command:
 
 | Low word | High word | Meaning | Harness action |
 |---|---|---|---|
-| bit 0 = 1 | 0 | exit with code `value >> 1` | stop; exit code 0 means pass |
+| bit 0 = 1 | 0 | exit with code `value >> 1` | stop once the RVFI packet of this store has been checked; exit code 0 means pass |
 | bit 0 = 0, nonzero | 0 | address of a syscall block of eight 64-bit words: number, a0, a1, a2, ... | run the syscall, then reply |
 | anything | nonzero | device command encoding | not supported: fatal harness error |
 
@@ -308,6 +308,12 @@ Supported syscall: `write` (64) to file descriptor 1, printed to the harness con
 syscall number is a fatal harness error. After running a syscall the harness clears `tohost` and
 writes 1 to `fromhost`. The program waits for `fromhost` to become nonzero, then clears it. The
 harness reads the syscall block and its buffer from the memory model directly.
+
+**End of the run.** The in-order core sends a store to memory before it reports it on RVFI, so when
+the exit store is performed, its packet and those of older instructions may still be on their way.
+The harness keeps running until the packet of the exit store has been checked, so every instruction
+up to and including it is compared. It ignores further HTIF commands during that time. If the packet
+does not appear within 1000 cycles, the run ends with a harness error (decision D-034).
 
 A run also ends with a failure when it exceeds a cycle limit (harness option), or when a
 co-simulation mismatch occurs.

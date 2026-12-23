@@ -54,6 +54,7 @@ Status values: **planned**, **in progress**, **done**, **gap** (documented, with
 | INF-7 | Spike configuration | start state, RAM size, no device tree, boot ROM, debug module or CLINT (spec 11.1) | first packet matches; `mip` reads 0 on Spike; loads from `0x0` (debug module), `0x1000` (boot ROM), `0x0200_0000` (CLINT) and the first address past RAM fault on Spike. A run with a larger `--ram-bytes` shows Spike's RAM follows the harness's | 1 | done |
 | INF-8 | Timeout | program that never exits | run fails at the cycle limit | 1 | done |
 | INF-9 | RAM size matches the core | a harness built for a core with a fixed RAM size, run with the same and with another `--ram-bytes` (spec 11.5) | the same size runs; any other is rejected with status 3 before the run starts | 2 | planned |
+| INF-10 | End of the run | stub core that retires each store after writing it, as the in-order core does: a normal run, a run with an error injected into the exit store's packet, and a run where that packet never appears (spec 6) | every packet up to the exit store is compared; the injected error is a mismatch at that packet; the missing packet is a harness error | 2 | planned |
 
 INF-1 to INF-4 and INF-8 run on the stub core (decision D-025): `tb/harness/test_mem_port` for
 INF-2 and `tb/harness/tests/test_harness.py` for the rest, both from `make -C tb/harness test`.

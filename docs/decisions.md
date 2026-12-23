@@ -649,3 +649,20 @@ trusting the user to match it.
 fixed at elaboration, as in hardware. If the memory model and Spike used another size, an access
 between the two limits would fault on one side only, and the mismatch would look like a core bug.
 Rejecting the option makes the cause visible at once.
+
+---
+
+## D-034: The run ends after the exit store's packet is checked
+
+**Decision.** After the HTIF exit write, the harness keeps clocking the core until the RVFI packet of
+that store has been checked, for at most 1000 cycles. It recognizes the packet by counting: the run
+ends when as many packets with a store to the low word of `tohost` have been checked as such stores
+have been performed on the data port.
+
+**Alternatives.** Stopping at the write (the behavior until now); running a fixed number of cycles
+more; ending the run when the packet of the exit store retires instead of at the write.
+
+**Reason.** In the in-order core a store writes memory from MEM and is reported from WB, so stopping
+at the write leaves the last instructions of every program unchecked. A fixed number of cycles
+depends on memory latency. Counting works for both orders: on the out-of-order core and the stub, a
+store's packet comes before its write, so the run ends at the write as before.
