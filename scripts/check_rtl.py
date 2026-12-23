@@ -1,0 +1,136 @@
+"""Lint every RTL module and check that it can be synthesized.
+
+Every .sv file in the given folders (default: rtl/) holds one module or one
+package with the file's name. Each module is checked on its own, as the top
+level with its default parameters:
+
+  1. Verilator lint with -Wall; any warning fails.
+  2. Yosys: read with the slang reader (decision D-039), elaborate, and
+     synthesize to generic gates. A latch, a combinational loop (also through
+     submodules), a signal with several drivers or none, or a flip-flop with an
+     asynchronous reset or set fails.
+
+Packages are read first, in an order that satisfies their imports. At most
+--jobs modules are checked at a time (default 2). Exits 1 if any check fails.
+
+Usage (after `source scripts/tool_env.sh`):
+    python scripts/check_rtl.py [--jobs N] [FOLDER ...]
+"""
+
+import argparse
+import re
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TIMEOUT_S = 300
+
+# Cells that must not appear after "proc": latches and asynchronous resets.
+FORBIDDEN_CELLS = (
+    "t:$dlatch t:$adlatch t:$dlatchsr t:$sr t:$adff t:$adffe t:$aldff t:$aldffe t:$dffsr t:$dffsre"
+)
+
+
+def strip_comments(text: str) -> str:
+    return re.sub(r"//[^\n]*|/\*.*?\*/", " ", text, flags=re.DOTALL)
+
+
+def classify(path: Path) -> str:
+    """package or module; an error if the file does not hold exactly one."""
+    text = strip_comments(path.read_text())
+    units = re.findall(r"^\s*(package|module)\s+(?:automatic\s+)?(\w+)", text, re.MULTILINE)
+    if len(units) != 1 or units[0][1] != path.stem:
+        sys.exit(f"{path}: must hold one module or package named {path.stem}, found {units}")
+    return units[0][0]
+
+
+def order_packages(packages: list[Path]) -> list[Path]:
+    """Packages in dependency order (a package after those it uses)."""
+    names = {p.stem: p for p in packages}
+    uses = {
+        n: {u for u in re.findall(r"(\w+)::", strip_comments(p.read_text())) if u in names} - {n}
+        for n, p in names.items()
+    }
+    ordered: list[Path] = []
+    done: set[str] = set()
+    while len(done) < len(names):
+        ready = sorted(n for n in names if n not in done and uses[n] <= done)
+        if not ready:
+            sys.exit(f"packages import each other: {sorted(set(names) - done)}")
+        for n in ready:
+            ordered.append(names[n])
+            done.add(n)
+    return ordered
+
+
+def run(cmd: list[str]) -> tuple[bool, str]:
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_S, cwd=ROOT)
+    except subprocess.TimeoutExpired:
+        return False, f"no result after {TIMEOUT_S} s"
+    return r.returncode == 0, r.stdout + r.stderr
+
+
+def lint(top: str, sources: list[Path]) -> tuple[bool, str]:
+    cmd = ["verilator", "--lint-only", "-Wall", "--quiet", "--top-module", top]
+    return run([*cmd, *map(str, sources)])
+
+
+def synthesize(top: str, sources: list[Path]) -> tuple[bool, str]:
+    # read_slang takes file names as they are, without quotes.
+    files = " ".join(map(str, sources))
+    script = "; ".join(
+        [
+            f"read_slang --top {top} {files}",
+            f"hierarchy -check -top {top}",
+            "proc",
+            f"select -assert-none {FORBIDDEN_CELLS}",
+            "flatten",
+            "opt_clean",
+            "check -assert",
+            f"synth -top {top}",
+            "check -assert",
+        ]
+    )
+    return run(["yosys", "-q", "-m", "slang", "-p", script])
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--jobs", type=int, default=2)
+    ap.add_argument("folders", nargs="*", type=Path, default=[ROOT / "rtl"])
+    args = ap.parse_args()
+
+    files = sorted(f.resolve() for d in args.folders for f in d.rglob("*.sv"))
+    if ROOT.resolve() in {p for f in files for p in f.parents}:
+        files = [f.relative_to(ROOT.resolve()) for f in files]
+    if any(" " in str(f) for f in files):
+        sys.exit("Yosys cannot read a file name with a space")
+    kinds = {f: classify(f) for f in files}
+    packages = order_packages([f for f in files if kinds[f] == "package"])
+    modules = [f for f in files if kinds[f] == "module"]
+    if not modules:
+        print(f"no modules in {', '.join(map(str, args.folders))}: nothing to check")
+        return 0
+    sources = [*packages, *modules]
+
+    def check(module: Path) -> tuple[bool, str]:
+        for step, function in (("lint", lint), ("Yosys", synthesize)):
+            ok, out = function(module.stem, sources)
+            if not ok:
+                return False, f"FAIL  {module.stem} ({step})\n{out.rstrip()}"
+        return True, f"PASS  {module.stem}"
+
+    with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+        results = list(pool.map(check, modules))
+    for _, text in results:
+        print(text)
+    failed = sum(not ok for ok, _ in results)
+    print(f"{len(modules)} modules checked, {failed} failed")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

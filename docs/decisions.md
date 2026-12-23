@@ -645,7 +645,9 @@ same value. For a core with a PMA table, the harness rejects a `--ram-bytes` tha
 **Alternatives.** A run-time input to the core for the RAM size; keeping `--ram-bytes` free and
 trusting the user to match it.
 
-**Reason.** Packed arrays work as parameters in every tool the project uses. The core's table is
+**Reason.** Packed arrays keep one entry per region and need no index arithmetic in the core. They
+work as parameters in Verilator, in Quartus and in Yosys with the slang reader; Yosys's built-in
+reader rejects them (decision D-039). Vivado is checked when it is installed for the Artix-7. The core's table is
 fixed at elaboration, as in hardware. If the memory model and Spike used another size, an access
 between the two limits would fault on one side only, and the mismatch would look like a core bug.
 Rejecting the option makes the cause visible at once.
@@ -734,3 +736,22 @@ same answer, and a masked or shifted-out bit disappears. Comparing the operand i
 error at the instruction that read it. Spike's values are already read for the trace. A second
 decoder in the checker would only add the source numbers, which riscv-formal checks for every
 instruction.
+
+---
+
+## D-039: Yosys reads the RTL with the slang reader
+
+**Decision.** `scripts/check_rtl.py` reads the RTL into Yosys with `read_slang`, the reader plugin
+that comes with the pinned OSS CAD Suite. The formal runs of Phase 3 will read the core the same way
+and their property files with the built-in reader.
+
+**Alternatives.** Yosys's built-in SystemVerilog reader, with the RTL restricted to what it accepts.
+
+**Reason.** The built-in reader rejects constructs that the other tools accept: a package import in a
+module header, `return` in a function, and parameters that are arrays of packed vectors, which the
+PMA table uses (D-033). Working around them would make the RTL harder to read for the sake of one
+tool. The slang reader accepts the project's style and the checks still find latches and
+combinational loops; a test keeps one broken module for each rule. Quartus accepts the same style. A
+small bounded proof with the module read by slang and its properties by the built-in reader passes,
+and fails for a wrong property. The cost is that the check needs the plugin, so CI installs Yosys
+from the same pinned release and not from a package.
