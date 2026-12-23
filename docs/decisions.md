@@ -616,3 +616,19 @@ The cache keeps the long tool builds to the first run after a version change. A 
 would be one more artifact to build, publish and pin. The cross compiler version only affects
 test programs, which are built and checked in the same job.
 
+
+---
+
+## D-032: Short illegal encodings report 16 instruction bits
+
+**Decision.** When the two low bits of a fetched word are not `11`, `mtval` and `rvfi_insn` hold the
+low 16 bits of the word, zero-extended (spec section 1.1).
+
+**Alternatives.** Reporting the full 32-bit word, with an exception in the co-simulation checker for
+these encodings.
+
+**Reason.** Such a word is a 16-bit instruction by its length encoding, whether or not the C
+extension is implemented. The privileged specification asks for the bits of the faulting
+instruction in `mtval`, and riscv-formal requires the upper bits of `rvfi_insn` to be zero for a
+shorter instruction. Spike reports 16 bits for both. Following them costs a 16-bit mask, and the
+checker keeps comparing both fields without an exception.

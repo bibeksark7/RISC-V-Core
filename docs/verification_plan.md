@@ -111,7 +111,7 @@ The `rv32mi-p` tests in the pinned riscv-tests, and which ones apply from Phase 
 
 | ID | Feature | Method | Pass criterion / coverage | Phase | Status |
 |---|---|---|---|---|---|
-| TRAP-1 | Each exception cause 0, 1, 2, 3, 4, 5, 6, 7, 11 | directed test per cause and per access size | `mcause`, `mepc`, `mtval`, `mstatus` match Spike | 2 | planned |
+| TRAP-1 | Each exception cause 0, 1, 2, 3, 4, 5, 6, 7, 11 | directed test per cause and per access size; illegal words of every encoding length (low bits `00`, `01`, `10`, 32-bit, and longer prefixes) | `mcause`, `mepc`, `mtval`, `mstatus` match Spike | 2 | planned |
 | TRAP-2 | Priority | instructions with two possible exceptions (misaligned and out-of-region access) | the higher-priority cause is taken | 2 | planned |
 | TRAP-3 | Precision | exceptions behind every kind of older and younger instruction (in-order: in each stage; out-of-order: with full queues, during a mispredict) | no side effect from the trapping or any younger instruction | 2, 5 | planned |
 | TRAP-4 | MRET | return paths with MIE/MPIE combinations | state matches Spike | 2 | planned |

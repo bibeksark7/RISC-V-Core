@@ -46,7 +46,7 @@ the branch or jump itself.
 |---|---|---|---|
 | 0 | Instruction address misaligned | taken branch, JAL, JALR | target address |
 | 1 | Instruction access fault | fetch outside an executable region | address of the faulting instruction |
-| 2 | Illegal instruction | undefined encoding, access to an unimplemented CSR, write to a read-only CSR | instruction bits |
+| 2 | Illegal instruction | undefined encoding, access to an unimplemented CSR, write to a read-only CSR | instruction bits (see below) |
 | 3 | Breakpoint | EBREAK | PC of the EBREAK |
 | 4 | Load address misaligned | load | effective address |
 | 5 | Load access fault | load outside a readable region | effective address |
@@ -57,6 +57,12 @@ the branch or jump itself.
 Priority follows the privileged specification: instruction access fault first; illegal
 instruction, instruction address misaligned, ECALL and EBREAK are mutually exclusive for one
 instruction; a misaligned load or store takes priority over an access fault on the same access.
+**Instruction bits of a short encoding.** An instruction word whose two low bits are not `11` is a
+16-bit encoding. The core does not implement any, so it is illegal, and its instruction bits are
+the low 16 bits of the word, zero-extended. This applies to `mtval` and to `rvfi_insn` (section
+10.1). Every other word, including the prefixes of encodings longer than 32 bits, is reported in
+full (decision D-032).
+
 The `mtval` values are chosen to match the pinned Spike. The illegal-instruction value (the
 instruction bits) was observed in the CSR probe (section 4); the others are checked against
 Spike by directed tests in Phase 2 (verification plan TRAP-1). A difference found there is
@@ -578,7 +584,7 @@ names. `NRET` channels are packed side by side; channel 0 is the oldest instruct
 |---|---|---|
 | `rvfi_valid` | `NRET` | channel holds a retired (or trapped) instruction |
 | `rvfi_order` | `64*NRET` | instruction index: 0, 1, 2, ... with no gaps or repeats |
-| `rvfi_insn` | `32*NRET` | instruction word |
+| `rvfi_insn` | `32*NRET` | instruction word; for a 16-bit encoding (low bits not `11`), its 16 bits, zero-extended (section 1.1) |
 | `rvfi_trap` | `NRET` | the instruction raised an exception |
 | `rvfi_halt` | `NRET` | 0 (the core never halts) |
 | `rvfi_intr` | `NRET` | first instruction of an interrupt handler (0 until M4) |
