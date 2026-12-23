@@ -95,4 +95,20 @@ package core_pkg;
         logic [31:0]  imm;           // CSR immediates are zero-extended
     } decoded_t;
 
+    // CSR values as an instruction would read them, for the RVFI port (spec
+    // section 10.1).
+    typedef struct packed {
+        logic [31:0] mstatus;
+        logic [31:0] misa;
+        logic [31:0] mie;
+        logic [31:0] mtvec;
+        logic [31:0] mscratch;
+        logic [31:0] mepc;
+        logic [31:0] mcause;
+        logic [31:0] mtval;
+        logic [31:0] mip;
+        logic [63:0] mcycle;
+        logic [63:0] minstret;
+    } csr_state_t;
+
 endpackage
