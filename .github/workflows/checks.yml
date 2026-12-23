@@ -119,7 +119,7 @@ jobs:
         run: python scripts/check_rtl.py --jobs "$JOBS"
 
       - name: Unit tests
-        run: python -m pytest -q tb/unit
+        run: scripts/unit_tests.sh
 
       - name: riscv-tests on Spike alone
         run: |

@@ -186,7 +186,7 @@ rtl_checks() {
 # unit_tests: the cocotb block tests, and the tests of the RTL checks (at most
 # 2 jobs).
 unit_tests() {
-    JOBS=2 "$PROJECT_VENV/bin/python" -m pytest -q -p no:cacheprovider tb/unit
+    JOBS=2 "$SCRIPT_DIR/unit_tests.sh"
 }
 
 harness_lint() {

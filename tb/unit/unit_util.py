@@ -21,7 +21,6 @@ run and shared by the tests that use the same sources and parameters.
 
 import os
 import re
-import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -30,6 +29,10 @@ import cocotb_tools.runner as cocotb_runner
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / "build" / "unit"
 LOG_LINES = 40
+
+# Reuses the compiled Verilator runtime (see the script).
+os.environ["OBJCACHE"] = str(ROOT / "tb" / "unit" / "cached_compile.sh")
+os.environ.setdefault("UNIT_OBJECT_CACHE", str(BUILD / "object_cache"))
 
 # The runner would use every processor of the machine.
 cocotb_runner.MAX_PARALLEL_BUILD_JOBS = int(os.environ.get("JOBS", "2"))
@@ -98,15 +101,6 @@ def source_files(block: Block, build_dir: Path) -> list[Path]:
     return [changed if s == e.file else f for s, f in zip(block.sources, files, strict=True)]
 
 
-def reuse_runtime(build_dir: Path) -> None:
-    """Copy the compiled Verilator library from a build made in this run. It
-    does not depend on the block and is most of the compile time."""
-    for name in _built:
-        for f in (BUILD / name).glob("verilated*.[od]"):
-            shutil.copy2(f, build_dir / f.name)
-        return
-
-
 def build(block: Block) -> tuple[Path, cocotb_runner.Runner]:
     name = block.name()
     build_dir = BUILD / name
@@ -116,7 +110,6 @@ def build(block: Block) -> tuple[Path, cocotb_runner.Runner]:
     log = build_dir / "build.log"
     runner = cocotb_runner.get_runner("verilator")
     sources = source_files(block, build_dir)
-    reuse_runtime(build_dir)
     try:
         runner.build(
             sources=sources,
