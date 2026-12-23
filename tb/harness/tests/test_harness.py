@@ -298,6 +298,20 @@ def test_order_gap_is_caught(stub_programs, tmp_path, nret):
     assert "has rvfi_order 4, expected 3" in r.stderr
 
 
+def test_order_assertion_fires(stub_programs, tmp_path):
+    """SVA-2 checks the order too. The harness's own check stops the run first
+    and completes the clock edge, so the assertion's message is printed."""
+    r, _ = run_stub(stub_programs["pass"], 1, tmp_path, "+stub_fault=order_skip")
+    assert r.returncode == STATUS["error"], r.stderr
+    assert "SVA-2: rvfi_order does not increase by one" in r.stdout
+
+
+def test_contiguity_assertion_fires(stub_programs, tmp_path):
+    r, _ = run_stub(stub_programs["pass"], 2, tmp_path, "+stub_fault=channel_gap")
+    assert r.returncode == STATUS["error"], r.stderr
+    assert "SVA-2: valid channels are not contiguous from channel 0" in r.stdout
+
+
 def test_channel_gap_is_caught(stub_programs, tmp_path):
     r, _ = run_stub(stub_programs["pass"], 2, tmp_path, "+stub_fault=channel_gap")
     assert r.returncode == STATUS["error"], r.stderr

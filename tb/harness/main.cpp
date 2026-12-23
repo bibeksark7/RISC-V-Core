@@ -22,6 +22,8 @@
 //   3  harness error: bad ELF or options, memory protocol violation, bus
 //      error, unsupported HTIF command, RVFI stream error
 //   4  co-simulation mismatch
+//   5  an assertion failed in the simulation (tb/sva, $error or $fatal); the
+//      simulator prints its message on stdout
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -68,7 +70,7 @@ constexpr unsigned RESET_CYCLES = 4;
 // Longest wait for the packet of the exit store after its write (spec 6).
 constexpr uint64_t EXIT_PACKET_CYCLES = 1000;
 
-enum Status { PASS = 0, FAIL = 1, TIMEOUT = 2, ERROR = 3, MISMATCH = 4 };
+enum Status { PASS = 0, FAIL = 1, TIMEOUT = 2, ERROR = 3, MISMATCH = 4, ASSERTION = 5 };
 
 struct Options {
     std::string elf;
@@ -82,6 +84,7 @@ struct Options {
     unsigned dmem_lat_min = 1, dmem_lat_max = 4;
     bool cosim = true;
     CosimOptions cosim_opt;
+    std::string drive_irq;
 };
 
 void usage() {
@@ -100,7 +103,9 @@ void usage() {
                  "  --load-only           load the ELF, print its layout and exit\n"
                  "  --no-cosim            do not run Spike in lockstep\n"
                  "  --num-hpm N           implemented custom counters, for rule S2 (default 6)\n"
-                 "  --no-sync RULE        disable sync rule RULE (S1, S2, S3, S4 or S6); for tests only\n";
+                 "  --no-sync RULE        disable sync rule RULE (S1, S2, S3, S4 or S6); for tests only\n"
+                 "  --drive-irq LINE      hold interrupt input LINE (m-soft, m-timer, m-ext or s-ext) at 1\n"
+                 "                        after reset; for tests only\n";
 }
 
 [[noreturn]] void bad_option(const std::string &msg) {
@@ -190,6 +195,12 @@ Options parse_args(int argc, char **argv) {
                 bad_option("unknown sync rule " + r);
             }
             o.cosim_opt.disabled_rules.insert(r);
+        } else if (a == "--drive-irq") {
+            o.drive_irq = value();
+            if (o.drive_irq != "m-soft" && o.drive_irq != "m-timer" && o.drive_irq != "m-ext" &&
+                o.drive_irq != "s-ext") {
+                bad_option("unknown interrupt input " + o.drive_irq);
+            }
         } else if (a == "--help" || a == "-h") {
             usage();
             std::exit(PASS);
@@ -347,6 +358,9 @@ int run(const Options &opt, int argc, char **argv) {
     RvfiStream stream;
 
     auto ctx = std::make_unique<VerilatedContext>();
+    // Without this, a failed assertion would end the process with status 1,
+    // the status of a failing program.
+    ctx->fatalOnError(false);
     ctx->commandArgs(argc, argv);
     auto top = std::make_unique<Vtb_top>(ctx.get());
 
@@ -370,9 +384,13 @@ int run(const Options &opt, int argc, char **argv) {
         top->eval();
     }
     top->rst = 0;
+    top->irq_m_soft = opt.drive_irq == "m-soft";
+    top->irq_m_timer = opt.drive_irq == "m-timer";
+    top->irq_m_ext = opt.drive_irq == "m-ext";
+    top->irq_s_ext = opt.drive_irq == "s-ext";
 
-    auto report_error = [&](const std::string &msg) {
-        std::cerr << "harness: ERROR " << msg << "\n";
+    auto stop_with = [&](Status status, const std::string &msg) {
+        std::cerr << "harness: " << msg << "\n";
         const std::vector<std::string> last = stream.history();
         if (!last.empty()) {
             std::cerr << "harness: last " << last.size() << " retired packets:\n";
@@ -381,8 +399,13 @@ int run(const Options &opt, int argc, char **argv) {
             }
         }
         top->final();
-        return ERROR;
+        return status;
     };
+    auto report_error = [&](const std::string &msg) { return stop_with(ERROR, "ERROR " + msg); };
+
+    if (ctx->gotError()) {
+        return stop_with(ASSERTION, "ASSERTION failed during reset");
+    }
 
     // Stores to the low word of tohost: performed on the data port up to the
     // exit store, and checked on RVFI. They come in the same order, so the
@@ -450,12 +473,19 @@ int run(const Options &opt, int argc, char **argv) {
         } catch (const MemPortError &e) {
             return report_error(e.what());
         } catch (const RvfiStreamError &e) {
+            // Complete the clock edge, so that an assertion that fails there
+            // prints its message too (spec 11.5).
+            top->clk = 1;
+            top->eval();
             return report_error(std::string("RVFI: ") + e.what());
         }
 
         top->clk = 1;
         top->eval();
 
+        if (ctx->gotError()) {
+            return stop_with(ASSERTION, "ASSERTION failed in cycle " + std::to_string(cycle));
+        }
         if (htif.state() == Htif::State::Error) {
             return report_error(std::string("HTIF: ") + htif.error());
         }

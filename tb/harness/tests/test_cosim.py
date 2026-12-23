@@ -400,6 +400,35 @@ def test_missing_exit_packet_is_an_error(prog, tmp_path, nret):
     assert "exit store" in r.stderr and "1000 cycles" in r.stderr
 
 
+# --------------------------------------------------------- INF-11 and SVA-2
+
+
+@pytest.mark.parametrize(
+    ("flag", "message"),
+    [
+        ("--pair-traps", "SVA-2: a trap packet is not the youngest in its cycle"),
+        ("--pair-serializing", "SVA-2: a serializing instruction does not retire alone"),
+    ],
+)
+def test_grouping_rules_fire(prog, tmp_path, flag, message):
+    """Two channel rules that only the assertions check. The packets are
+    correct, so without the assertion the run would pass."""
+    broken = make_seq(prog.elf, tmp_path / "broken", flag)
+    r, _ = run_cosim(broken, 2, tmp_path)
+    assert r.returncode == STATUS["assertion"], r.stdout + r.stderr
+    assert message in r.stdout
+    assert r.stdout.count("SVA-2:") == 1, r.stdout  # no other rule is broken
+    assert "harness: ASSERTION failed" in r.stderr
+    assert "retired packets:" in r.stderr
+
+
+@pytest.mark.parametrize("line", ["m-soft", "m-timer", "m-ext", "s-ext"])
+def test_interrupt_assertion_fires(prog, tmp_path, line):
+    r, _ = run_cosim(prog, 1, tmp_path, "--drive-irq", line)
+    assert r.returncode == STATUS["assertion"], r.stdout + r.stderr
+    assert "SVA-1: an interrupt input is not 0" in r.stdout
+
+
 # ------------------------------------------------------------------ INF-7
 
 
@@ -435,6 +464,7 @@ def test_cosim_options_rejected(prog):
         ["--no-sync", "S5"],
         ["--ram-bytes", "8256"],
         ["--num-hpm", "30"],
+        ["--drive-irq", "timer"],
     ):
         r = run([vtb(1), *args, prog.elf])
         assert r.returncode == STATUS["error"], args

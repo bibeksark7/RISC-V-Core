@@ -30,6 +30,9 @@ SPIKE_DIR ?= $(TOOLS_DIR)/spike
 CORE      ?= stub_core
 CORE_SRCS ?= stub/stub_core.sv
 
+# Assertions bound to the simulation top level.
+SVA_SRCS := $(addprefix ../sva/,irq_sva.sv rvfi_sva.sv bind_tb_top.sv)
+
 RAM_BYTES ?= 16777216
 
 SHARED_OBJS  := $(addprefix $(BUILD)/obj/,cosim.o elf_loader.o htif.o mem_port.o memory.o rvfi.o spike_model.o)
@@ -62,13 +65,13 @@ $(BUILD)/obj/%.o: %.cpp $(HARNESS_HDRS) Makefile
 	$(CXX) -std=c++17 -O2 $(CXXWARN) $(SPIKE_CFLAGS) -c -o $@ $<
 
 define variant_rule
-$(BUILD)/$(call name,$(1))/Vtb: main.cpp $(HARNESS_HDRS) $(SHARED_OBJS) tb_top.sv $(CORE_SRCS) Makefile
+$(BUILD)/$(call name,$(1))/Vtb: main.cpp $(HARNESS_HDRS) $(SHARED_OBJS) tb_top.sv $(CORE_SRCS) $(SVA_SRCS) Makefile
 	mkdir -p $(BUILD)/$(call name,$(1))
-	MAKEFLAGS=s MFLAGS= $(VERILATOR) --cc --exe --build -j 1 -Wall $(call vopts,$(1)) \
+	MAKEFLAGS=s MFLAGS= $(VERILATOR) --cc --exe --assert --build -j 1 -Wall $(call vopts,$(1)) \
 	    --Mdir $(BUILD)/$(call name,$(1)) -o Vtb \
 	    -CFLAGS "$(CXXWARN) -I$(CURDIR) $(SPIKE_CFLAGS) -DHARNESS_NRET=$(call nret,$(1)) -DHARNESS_FETCH_WIDTH=$(call fw,$(1)) -DHARNESS_RAM_BYTES=$(RAM_BYTES)u $(if $(call pma,$(1)),-DHARNESS_FIXED_RAM)" \
 	    -LDFLAGS "$(SPIKE_LIBS)" \
-	    tb_top.sv $(CORE_SRCS) $(CURDIR)/main.cpp $(SHARED_OBJS)
+	    tb_top.sv $(CORE_SRCS) $(SVA_SRCS) $(CURDIR)/main.cpp $(SHARED_OBJS)
 endef
 $(foreach v,$(VARIANTS),$(eval $(call variant_rule,$(v))))
 
@@ -78,7 +81,7 @@ $(BUILD)/test_mem_port: test_mem_port.cpp mem_port.cpp memory.cpp mem_port.h mem
 
 lint:
 	$(foreach v,$(VARIANTS),$(VERILATOR) --lint-only -Wall $(call vopts,$(v)) \
-	    tb_top.sv $(CORE_SRCS) &&) true
+	    tb_top.sv $(CORE_SRCS) $(SVA_SRCS) &&) true
 
 test: all
 	cd $(ROOT) && $(PYTHON) -m pytest -q tb/harness/tests

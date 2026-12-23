@@ -19,7 +19,7 @@ LINK = [
     "-static",
     "-Wl,--no-warn-rwx-segments",
 ]
-STATUS = {"pass": 0, "fail": 1, "timeout": 2, "error": 3, "mismatch": 4}
+STATUS = {"pass": 0, "fail": 1, "timeout": 2, "error": 3, "mismatch": 4, "assertion": 5}
 
 # Memory delay profiles: (imem ready, dmem ready, latency range).
 PROFILES = {
