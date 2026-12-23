@@ -4,6 +4,8 @@
 #                                   and the memory model unit test
 #   make -C tb/harness lint         lint the simulation top and the core with Verilator
 #   make -C tb/harness test         build, then run the harness tests (pytest)
+#   make -C tb/harness spike_exec   build the program that runs single
+#                                   instructions on Spike (used by tb/unit)
 #
 # Each harness variant is $(BUILD)/<variant>/Vtb. The C++ files that do not
 # depend on the variant are compiled once, into $(BUILD)/obj. RAM_BYTES is the
@@ -57,7 +59,7 @@ pma  = $(filter pma,$(word 4,$(subst :, ,$(1))))
 vopts = --top-module tb_top -GNRET=$(call nret,$(1)) -GFETCH_WIDTH=$(call fw,$(1)) \
     -GRAM_BYTES=$(RAM_BYTES) +define+CORE_MODULE=$(CORE) $(if $(call pma,$(1)),+define+CORE_HAS_PMA)
 
-.PHONY: all lint test clean
+.PHONY: all lint test clean spike_exec
 all: $(foreach v,$(VARIANTS),$(BUILD)/$(call name,$(v))/Vtb) $(BUILD)/test_mem_port
 
 $(BUILD)/obj/%.o: %.cpp $(HARNESS_HDRS) Makefile
@@ -78,6 +80,10 @@ $(foreach v,$(VARIANTS),$(eval $(call variant_rule,$(v))))
 $(BUILD)/test_mem_port: test_mem_port.cpp mem_port.cpp memory.cpp mem_port.h memory.h Makefile
 	mkdir -p $(BUILD)
 	$(CXX) -std=c++17 -O2 -g $(CXXWARN) -o $@ test_mem_port.cpp mem_port.cpp memory.cpp
+
+spike_exec: $(BUILD)/spike_exec
+$(BUILD)/spike_exec: $(BUILD)/obj/spike_exec.o $(BUILD)/obj/spike_model.o $(BUILD)/obj/memory.o
+	$(CXX) -o $@ $^ $(SPIKE_LIBS)
 
 lint:
 	$(foreach v,$(VARIANTS),$(VERILATOR) --lint-only -Wall $(call vopts,$(v)) \
