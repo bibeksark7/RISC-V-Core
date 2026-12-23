@@ -194,3 +194,21 @@ Each entry has:
 - **Regression test:** `scripts/git_failure_tests.sh`, seven phase 0 checkpoint checks, one for
   each function or script above. Each runs the real check with a stub git that fails on one
   command at a time, and once with git working, which must succeed.
+
+---
+
+## 10. RTL that passed lint and Yosys did not elaborate in Quartus
+- **Symptom:** Quartus rejected `pma_check.sv`, `csr_file.sv` and `fetch_unit.sv` with syntax errors,
+  and warned that the register array in `regfile.sv` was "assigned a value but never read".
+- **How found:** a trial elaboration of the new blocks in Quartus 22.1, before they were used in a
+  core. Verilator and Yosys had accepted all of them, and all unit tests passed.
+- **Root cause:** Quartus 22.1 supports less of SystemVerilog-2012 than the other two. It needs
+  the `generate` keyword around generate blocks, has no `$error` at elaboration and rejects struct
+  patterns with member names. The read ports of the register file read the array inside a function,
+  and Quartus did not count that as a read. Whether it would have built wrong hardware was not
+  examined; the code was changed instead.
+- **Fix:** the parameter checks are in `generate` blocks that are left out for Quartus, the struct is
+  assigned member by member, and the read ports are written out. Commit `rtl: use only constructs that
+  Quartus accepts`.
+- **Regression test:** none that runs automatically, because CI has no Quartus. The limits are listed
+  in decision D-039, and the trial is repeated for new RTL until the DE10-Lite build in Phase 4.

@@ -19,21 +19,25 @@ module pma_check #(
     output logic [3:0]  o_attr
 );
 
-    for (genvar r = 0; r < PMA_REGIONS; r++) begin : g_check
-        if ((PMA_BASE[r] | PMA_SIZE[r]) % ALIGN_BYTES != 0) begin : g_align
-            $error("pma_check: a region's base or size is not a multiple of ALIGN_BYTES");
-        end
-        // The last address must not wrap; a region may end at 2^32.
-        if (PMA_SIZE[r] == 0 || PMA_BASE[r] + (PMA_SIZE[r] - 32'd1) < PMA_BASE[r]) begin : g_size
-            $error("pma_check: a region is empty or extends past the address space");
-        end
-        for (genvar s = r + 1; s < PMA_REGIONS; s++) begin : g_overlap
-            if (PMA_BASE[r] <= PMA_BASE[s] + (PMA_SIZE[s] - 32'd1) &&
-                PMA_BASE[s] <= PMA_BASE[r] + (PMA_SIZE[r] - 32'd1)) begin : g_error
-                $error("pma_check: two regions overlap");
+`ifndef ALTERA_RESERVED_QIS  // Quartus has no $error at elaboration; lint checks its builds
+    generate
+        for (genvar r = 0; r < PMA_REGIONS; r++) begin : g_check
+            if ((PMA_BASE[r] | PMA_SIZE[r]) % ALIGN_BYTES != 0) begin : g_align
+                $error("pma_check: a region's base or size is not a multiple of ALIGN_BYTES");
+            end
+            // The last address must not wrap; a region may end at 2^32.
+            if (PMA_SIZE[r] == 0 || PMA_BASE[r] + (PMA_SIZE[r] - 32'd1) < PMA_BASE[r]) begin : g_size
+                $error("pma_check: a region is empty or extends past the address space");
+            end
+            for (genvar s = r + 1; s < PMA_REGIONS; s++) begin : g_overlap
+                if (PMA_BASE[r] <= PMA_BASE[s] + (PMA_SIZE[s] - 32'd1) &&
+                    PMA_BASE[s] <= PMA_BASE[r] + (PMA_SIZE[r] - 32'd1)) begin : g_error
+                    $error("pma_check: two regions overlap");
+                end
             end
         end
-    end
+    endgenerate
+`endif
 
     always_comb begin
         o_attr = '0;

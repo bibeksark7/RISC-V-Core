@@ -107,9 +107,13 @@ module csr_file
     localparam logic [31:0] MTVEC_MASK = 32'hFFFF_FFFD;
     localparam logic [31:0] MEPC_MASK = 32'hFFFF_FFFC;
 
-    if (NUM_HPM < 1 || NUM_HPM > 29) begin : g_num_hpm_check
-        $error("csr_file: NUM_HPM must be 1 to 29");
-    end
+`ifndef ALTERA_RESERVED_QIS  // Quartus has no $error at elaboration; lint checks its builds
+    generate
+        if (NUM_HPM < 1 || NUM_HPM > 29) begin : g_num_hpm_check
+            $error("csr_file: NUM_HPM must be 1 to 29");
+        end
+    endgenerate
+`endif
 
     // ------------------------------------------------------------ legality
 

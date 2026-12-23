@@ -138,8 +138,9 @@ module fetch_unit #(
     // The fault comes after every instruction before it.
     assign fault_push = !executable && !stopped_q && inflight_q == '0 && count_q < LIMIT;
 
-    assign new_entry  = fault_push ? '{pc: pc_q, insn: '0, fault: 1'b1} :
-        '{pc: rsp_pc_q, insn: i_rsp_data, fault: 1'b0};
+    assign new_entry.pc    = fault_push ? pc_q : rsp_pc_q;
+    assign new_entry.insn  = fault_push ? '0 : i_rsp_data;
+    assign new_entry.fault = fault_push;
 
     assign bypass     = count_q == '0;
     assign o_valid    = (rsp_keep || !bypass) && !i_redirect;

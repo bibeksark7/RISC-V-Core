@@ -22,15 +22,14 @@ module regfile (
 
     logic [31:1][31:0] regs_q;
 
-    function automatic logic [31:0] read(input logic [4:0] addr);
-        if (addr == 5'd0) return '0;
-        if (i_we && i_rd_addr == addr) return i_rd_data;
-        return regs_q[addr];
-    endfunction
-
     always_comb begin
-        o_rs1_data = read(i_rs1_addr);
-        o_rs2_data = read(i_rs2_addr);
+        if (i_rs1_addr == 5'd0) o_rs1_data = '0;
+        else if (i_we && i_rd_addr == i_rs1_addr) o_rs1_data = i_rd_data;
+        else o_rs1_data = regs_q[i_rs1_addr];
+
+        if (i_rs2_addr == 5'd0) o_rs2_data = '0;
+        else if (i_we && i_rd_addr == i_rs2_addr) o_rs2_data = i_rd_data;
+        else o_rs2_data = regs_q[i_rs2_addr];
     end
 
     always_ff @(posedge clk) begin

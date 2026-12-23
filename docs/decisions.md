@@ -751,7 +751,10 @@ and their property files with the built-in reader.
 module header, `return` in a function, and parameters that are arrays of packed vectors, which the
 PMA table uses (D-033). Working around them would make the RTL harder to read for the sake of one
 tool. The slang reader accepts the project's style and the checks still find latches and
-combinational loops; a test keeps one broken module for each rule. Quartus accepts the same style. A
+combinational loops; a test keeps one broken module for each rule. Quartus accepts most
+of the same style, with four limits found by trial (bug log entry 10): generate blocks need the
+`generate` keyword, `$error` for parameter checks must be left out for Quartus, struct patterns with
+member names are not used, and functions do not read a module's arrays. A
 small bounded proof with the module read by slang and its properties by the built-in reader passes,
 and fails for a wrong property. The cost is that the check needs the plugin, so CI installs Yosys
 from the same pinned release and not from a package.

@@ -10,16 +10,16 @@ ERRORS = [
     RtlError(
         "old_value_read_during_write",
         RTL,
-        "if (i_we && i_rd_addr == addr) return i_rd_data;",
+        "else if (i_we && i_rd_addr == i_rs2_addr) o_rs2_data = i_rd_data;",
         "",
         "(written in this cycle)",
     ),
     RtlError(
-        "x0_forwards_the_written_value",
+        "x0_shows_the_written_value",
         RTL,
-        "if (addr == 5'd0) return '0;\n        if (i_we && i_rd_addr == addr) return i_rd_data;",
-        "if (i_we && i_rd_addr == addr) return i_rd_data;\n        if (addr == 5'd0) return '0;",
-        ": x0 = ",
+        "if (i_rs1_addr == 5'd0) o_rs1_data = '0;",
+        "if (i_rs1_addr == 5'd0) o_rs1_data = i_we && i_rd_addr == 5'd0 ? i_rd_data : '0;",
+        "rs1: x0 = ",
     ),
 ]
 
