@@ -662,12 +662,7 @@ describes the harness.
   11.5). It then has no boot ROM at `0x1000`, no debug module at `0x0`, and no CLINT, PLIC or
   UART, so its `mip` reads 0 like the core's, and accesses to those ranges fault on both.
   Verification plan INF-7 checks the result in the harness.
-  - Fallback if the harness cannot remove the CLINT: at the start of the run the harness sets
-    the CLINT's `mtimecmp` to all ones, so MTIP stays clear and `mip` still reads 0 (INF-7
-    checks it). No sync rule is needed for `mip` in M1 to M3 in either case.
-  - Fallback if the boot ROM or the debug module cannot be unmapped: their address ranges are
-    excluded from random program generation and from MEM-3 (Spike would not fault there while
-    the core does), and the exclusion is recorded as a gap in the verification plan.
+  - No fallback is needed for any of them: section 11.5 describes how the harness leaves them out.
 - **Memory.** Spike's RAM is exactly the core's RAM region: `-m0x80000000:<RAM_BYTES>` on the
   command line, `cfg_t::mem_layout` in the harness. Spike's default of 2 GiB would let an access
   past the end of the core's RAM succeed on Spike while it faults on the core.
@@ -779,8 +774,8 @@ counters, 1 for memory masks. Spike's packets in a mismatch report use the same 
 
 **Spike in the harness.** The harness constructs Spike's processor directly and is its only
 memory system, so Spike has no device tree, boot ROM, debug module, CLINT, PLIC or UART: every
-access outside RAM faults on Spike, and its `mip` reads 0 (section 11.1; the fallbacks there are
-not needed, verification plan INF-7). Spike has its own copy of RAM, loaded from the same ELF.
+access outside RAM faults on Spike, and its `mip` reads 0 (section 11.1, verification plan
+INF-7). Spike has its own copy of RAM, loaded from the same ELF.
 The HTIF words of rule S4 lie inside RAM: Spike reaches every 4 KiB page that holds one of them
 through the harness's device path instead of direct memory access. On those pages, accesses
 outside the HTIF words behave as RAM; loads from the HTIF words return the core's
