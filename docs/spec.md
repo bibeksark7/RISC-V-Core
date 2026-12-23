@@ -757,6 +757,7 @@ simulation.
 | `--no-cosim` | | run without Spike |
 | `--num-hpm N` | 6 | implemented custom counters, for rule S2 |
 | `--no-sync RULE` | | disable sync rule S1, S2, S3, S4 or S6; for testing the harness only |
+| `--drive-irq LINE` | | hold interrupt input `m-soft`, `m-timer`, `m-ext` or `s-ext` at 1 after reset, to show that assertion SVA-1 fires; for testing the harness only |
 
 **Exit status.**
 
@@ -767,6 +768,12 @@ simulation.
 | 2 | the cycle limit was reached |
 | 3 | harness error: bad ELF or option, memory protocol violation, bus error, unsupported HTIF command, RVFI stream error (section 10.2 channel and order rules) |
 | 4 | co-simulation mismatch |
+| 5 | an assertion failed in the simulation (SVA, `$error` or `$fatal`) |
+
+A mismatch or stream error found in a cycle is reported before an assertion that fails at the
+clock edge ending that cycle. After a stream error the harness still completes that clock edge, so
+that the simulator prints any assertion that fails there too. The simulator prints its own message
+for a failed assertion on standard output.
 
 **Output.** The program's console output goes to standard output. Harness messages go to
 standard error, each line starting with `harness:`: one `SYNC` line per override (section

@@ -666,3 +666,19 @@ more; ending the run when the packet of the exit store retires instead of at the
 at the write leaves the last instructions of every program unchecked. A fixed number of cycles
 depends on memory latency. Counting works for both orders: on the out-of-order core and the stub, a
 store's packet comes before its write, so the run ends at the write as before.
+
+---
+
+## D-035: A failed assertion has its own exit status
+
+**Decision.** The harness ends a run with status 5 when an assertion fails in the simulation, and
+prints the last packets. A test-only option, `--drive-irq`, holds one interrupt input at 1.
+
+**Alternatives.** Verilator's default, which ends the process with status 1; reporting it as a
+harness error (3).
+
+**Reason.** Status 1 means that the program itself reported a failure, so Verilator's default would
+make a broken invariant in the RTL look like an ordinary failing test. Status 3 means that the run
+itself is broken, while a failed assertion is a finding about the core. The interrupt inputs are
+unused until M4 and the harness holds them at 0, so without a way to drive one, the assertion on
+them could never be seen to fail.

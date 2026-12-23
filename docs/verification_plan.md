@@ -55,6 +55,7 @@ Status values: **planned**, **in progress**, **done**, **gap** (documented, with
 | INF-8 | Timeout | program that never exits | run fails at the cycle limit | 1 | done |
 | INF-9 | RAM size matches the core | a harness built for a core with a fixed RAM size, run with the same and with another `--ram-bytes` (spec 11.5) | the same size runs; any other is rejected with status 3 before the run starts | 2 | planned |
 | INF-10 | End of the run | stub core that retires each store after writing it, as the in-order core does: a normal run, a run with an error injected into the exit store's packet, and a run where that packet never appears (spec 6) | every packet up to the exit store is compared; the injected error is a mismatch at that packet; the missing packet is a harness error | 2 | planned |
+| INF-11 | Assertion failure | runs in which an assertion fails (SVA-1, SVA-2) | the run ends with status 5, not with the status of a failing program, and prints the last packets (spec 11.5) | 2 | planned |
 
 INF-1 to INF-4 and INF-8 run on the stub core (decision D-025): `tb/harness/test_mem_port` for
 INF-2 and `tb/harness/tests/test_harness.py` for the rest, both from `make -C tb/harness test`.
@@ -144,7 +145,7 @@ pointers, handshakes) are added with each block and listed in its unit-test row.
 
 | ID | Property | Spec | Pass criterion | Phase | Status |
 |---|---|---|---|---|---|
-| SVA-1 | Interrupt inputs stay 0 before M4 | 3.2 | no failure in any run; fires on a test that drives a line | 2 | planned |
+| SVA-1 | Interrupt inputs stay 0 before M4 | 3.2 | no failure in any run; fires for each line driven with `--drive-irq` | 2 | planned |
 | SVA-2 | RVFI channel rules: valid channels contiguous from channel 0, `rvfi_order` increases by one across channels and cycles, a trap packet is the youngest valid channel, a serializing instruction retires alone | 10.2 | no failure in any run; each part fires on a stub that breaks it | 1 (stub), 2, 6 | planned |
 | SVA-3 | Disabled RVFI port is constant zero | 10.2 | holds in an `RVFI_EN` = 0 build | 2 | planned |
 | SVA-4 | A discarded memory response (fetch response after a redirect, load response after a squash) changes no state: no register write, no wakeup, no fetch-queue entry, no RVFI packet | 3.3 | no failure in any run; fires on mutant MUT-13 | 2 (fetch), 5 (load) | planned |
