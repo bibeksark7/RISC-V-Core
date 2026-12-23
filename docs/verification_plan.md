@@ -75,12 +75,18 @@ changed to set only the low 32 bits; no other test did.
 
 | ID | Feature | Method | Pass criterion / coverage | Phase | Status |
 |---|---|---|---|---|---|
-| ISA-1 | RV32I | riscv-tests `rv32ui-p-*`, ACT4 `I` | all pass in co-simulation | 2 | planned |
+| ISA-1 | RV32I | riscv-tests `rv32ui-p-*` except `ma_data` (below), ACT4 `I` | all pass in co-simulation | 2 | planned |
 | ISA-2 | M extension | riscv-tests `rv32um-p-*`, ACT4 `M`; division corner cases (divide by zero, overflow) | all pass; corner cases covered | 2 | planned |
 | ISA-3 | Zicsr | ACT4 `Zicsr`, CSR-1 | all pass | 2 | planned |
 | ISA-4 | Zifencei | ACT4 `Zifencei`, self-modifying-code directed test | stores are fetched after FENCE.I | 2 | planned |
 | ISA-5 | Every opcode | functional coverage bin per instruction | 100% of implemented instructions retired in co-simulation | 3 | planned |
 | ISA-6 | Machine-mode behavior | riscv-tests `rv32mi-p-*` that apply to M-mode only (table below) | all applicable tests pass in co-simulation | 2 | planned |
+
+One `rv32ui-p` test does not apply. `ma_data` checks that misaligned loads and stores return the
+right data without a trap, but this core raises an exception for them (spec section 1). It fails
+on Spike in the configuration of spec 11.1 for the same reason. Misaligned accesses are covered by
+the `rv32mi` tests `ma_addr` and `*-misaligned` and by TRAP-1. The other 41 `rv32ui-p` tests and all
+8 `rv32um-p` tests apply.
 
 The `rv32mi-p` tests in the pinned riscv-tests, and which ones apply from Phase 2:
 
