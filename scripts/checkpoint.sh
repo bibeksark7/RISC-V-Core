@@ -78,9 +78,67 @@ missing_tools_reported() {
 
 submodules_at_pins() {
     local status
-    status="$(git submodule status)"
+    status="$(git submodule status)" || return 1
     echo "$status"
     ! grep -q '^[-+U]' <<<"$status"
+}
+
+# stub_git <folder> <failing command>: put a git in <folder> that fails on
+# <failing command> (its words after any -C <path>), answers "rev-parse HEAD"
+# with $STUB_HEAD, and succeeds without output on everything else.
+stub_git() {
+    cat >"$1/git" <<STUB
+#!/usr/bin/env bash
+[[ "\$1" == -C ]] && shift 2
+case "\$*" in
+"$2"*) echo "stub git: \$* failed" >&2; exit 128 ;;
+"rev-parse HEAD") echo "\$STUB_HEAD" ;;
+esac
+STUB
+    chmod +x "$1/git"
+}
+
+# submodule_check_needs_git: submodules_at_pins fails when git fails.
+submodule_check_needs_git() {
+    local dir rc=0
+    dir="$(mktemp -d)"
+    stub_git "$dir" "submodule status"
+    if PATH="$dir:$PATH" submodules_at_pins; then
+        echo "submodules_at_pins passed although git failed"
+        rc=1
+    fi
+    rm -r "$dir"
+    return "$rc"
+}
+
+# spike_tree_check_needs_git: build_spike.sh accepts an installation without a
+# stamp only when git confirms its source tree. It runs on a made-up tools
+# folder with a stub git, so it never reaches the network or a build. With a
+# working git the installation is accepted; with "submodule status" or
+# "status" failing, the script must exit 1.
+spike_tree_check_needs_git() {
+    local dir fails out rc want commit bad=0
+    commit="$(sed -n 's/^SPIKE_COMMIT="\(.*\)"$/\1/p' "$SCRIPT_DIR/build_spike.sh")"
+    dir="$(mktemp -d)"
+    for fails in "none" "submodule status" "status"; do
+        rm -rf "$dir/tools"
+        mkdir -p "$dir/tools/spike/bin" "$dir/tools/spike/lib" "$dir/tools/src/riscv-isa-sim/.git"
+        touch "$dir/tools/spike/bin/spike" "$dir/tools/spike/lib/libriscv.so"
+        chmod +x "$dir/tools/spike/bin/spike"
+        stub_git "$dir" "$fails"
+        rc=0
+        out="$(TOOLS_DIR="$dir/tools" STUB_HEAD="$commit" PATH="$dir:$PATH" \
+            "$SCRIPT_DIR/build_spike.sh" 2>&1)" || rc=$?
+        want=1
+        [[ "$fails" == none ]] && want=0
+        echo "git failing on: $fails; exit status $rc, expected $want"
+        if [[ "$rc" -ne "$want" ]]; then
+            echo "$out"
+            bad=1
+        fi
+    done
+    rm -r "$dir"
+    return "$bad"
 }
 
 act4_runs() {
@@ -182,6 +240,8 @@ phase0() {
     check "required tools present, version report current" version_report_current
     check "version report marks missing tools as MISSING" missing_tools_reported
     check "submodules checked out at committed pins" submodules_at_pins
+    check "submodule check fails when git fails" submodule_check_needs_git
+    check "Spike source tree check fails when git fails" spike_tree_check_needs_git
     check "riscv-arch-test checked out at pinned commit" "$SCRIPT_DIR/fetch_arch_test.sh"
     check "ACT4 framework installed" act4_runs
     check "shell scripts parse" shell_syntax

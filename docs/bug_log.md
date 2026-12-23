@@ -137,3 +137,25 @@ Each entry has:
   cache keys as a step output.
 - **Regression test:** the step fails the job if `ImageOS` is missing; the key printed in the CI
   log names the image.
+
+---
+
+## 8. Source tree checks passed when git itself failed
+
+- **Symptom:** none seen in a real run. With `git submodule status` made to fail,
+  `submodules_at_pins` in `scripts/checkpoint.sh` passed, and `scripts/build_spike.sh` reported
+  an unverified installation as "source tree at the pinned commit, clean" and exited 0. The same
+  happened in `build_spike.sh` with `git status` failing.
+- **How found:** code review of `tree_at_pin` (reviewer finding), then reproduced with the new
+  tests before the fix. The `git status` case was found while writing them.
+- **Root cause:** both checks look for bad lines in git's output and pass when there are none. A
+  failing git prints nothing on its standard output, which looks the same as a clean tree.
+  `tree_at_pin` piped git into a negated `grep -q`, so git's exit status was inverted along with
+  grep's, and used `git status` inside `[[ -z "$(...)" ]]`, which discards the exit status.
+  `submodules_at_pins` captured the output but ignored the status.
+- **Fix:** each git command's output is captured first and the check returns 1 if git failed; only
+  then is the saved output examined. Commit `scripts: fail the source tree checks when git fails`.
+- **Regression test:** the phase 0 checkpoint checks "submodule check fails when git fails" and
+  "Spike source tree check fails when git fails" run both scripts' checks with a stub git that
+  fails on `submodule status` or `status`. The second also runs with a working stub, which must be
+  accepted, so a pass does not come from a broken setup.

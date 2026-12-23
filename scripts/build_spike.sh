@@ -31,11 +31,19 @@ STAMP="$PREFIX/.source-commit"
 
 # tree_at_pin: the source tree is at the pinned commit, every submodule is
 # checked out at its recorded commit, and nothing is modified or untracked.
+# Each git command's output is captured first, so a git failure fails the
+# check instead of looking like empty (clean) output.
 tree_at_pin() {
-    [[ -d "$SRC/.git" ]] &&
-        [[ "$(git -C "$SRC" rev-parse HEAD)" == "$SPIKE_COMMIT" ]] &&
-        ! git -C "$SRC" submodule status --recursive | grep -q '^[^ ]' &&
-        [[ -z "$(git -C "$SRC" status --porcelain --ignore-submodules=none)" ]]
+    local head modules changes
+    [[ -d "$SRC/.git" ]] || return 1
+    head="$(git -C "$SRC" rev-parse HEAD)" || return 1
+    [[ "$head" == "$SPIKE_COMMIT" ]] || return 1
+    modules="$(git -C "$SRC" submodule status --recursive)" || return 1
+    if grep -q '^[^ ]' <<<"$modules"; then
+        return 1
+    fi
+    changes="$(git -C "$SRC" status --porcelain --ignore-submodules=none)" || return 1
+    [[ -z "$changes" ]]
 }
 
 clean_tree() {
@@ -64,8 +72,8 @@ git -C "$SRC" submodule update --quiet --init --recursive
 clean_tree
 if ! tree_at_pin; then
     echo "spike source tree is not at $SPIKE_COMMIT or has local changes:" >&2
-    git -C "$SRC" submodule status --recursive >&2
-    git -C "$SRC" status --short >&2
+    git -C "$SRC" submodule status --recursive >&2 || true
+    git -C "$SRC" status --short >&2 || true
     exit 1
 fi
 
