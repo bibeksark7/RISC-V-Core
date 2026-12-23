@@ -212,3 +212,23 @@ Each entry has:
   Quartus accepts`.
 - **Regression test:** none that runs automatically, because CI has no Quartus. The limits are listed
   in decision D-039, and the trial is repeated for new RTL until the DE10-Lite build in Phase 4.
+
+---
+
+## 11. A stall cycle could count for two causes or for none
+
+- **Symptom:** none seen in a run. In the first version of the in-order core, `mhpmcounter3` (load-use)
+  could count a second cycle for the same hazard, and a cycle in which an instruction waited in EX for
+  the data of a load in MEM was not counted at all.
+- **How found:** code review of the counter events before the core was first simulated. Lockstep
+  co-simulation could not have found it, because reads of the custom counters are copied from the core
+  (rule S2).
+- **Root cause:** the data memory stall was derived from MEM and WB only. When a load in EX itself waited
+  for an older load that was just leaving MEM, neither of them reported a stall, and the instruction
+  in ID that depended on the waiting load counted its load-use stall early, and again one cycle later.
+- **Fix:** an instruction in EX whose operand is not ready counts as a data memory stall, which takes
+  priority over load-use (spec section 5.2). Included in commit `rtl: add the five-stage in-order core`.
+- **Regression test:** the assertion `a_one_stall_cause` in `tb/sva/inorder_sva.sv` checks in every
+  simulation that no cycle counts twice, and fires on the mutant
+  `load_use_counted_during_memory_stall`. The missing count is covered by the self-checking counter
+  programs (verification plan CNT-3), which are still to be written.

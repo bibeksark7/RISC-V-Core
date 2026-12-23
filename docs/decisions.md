@@ -798,3 +798,52 @@ every run that the tests still find them after later changes. The model and the 
 the same reading of the ISA, so a misreading would pass a comparison between the two; Spike is
 independent. The model runs without Spike in the simulation, so block tests stay small and can reach
 unit-level cases such as back-pressure and flushes that no instruction stream controls.
+
+---
+
+## D-042: Effects happen when an instruction leaves its stage
+
+**Decision.** Each stage of the in-order core has one valid bit and one "go" signal: it goes when it has
+finished and the next stage is empty or goes too. Register writes, CSR accesses, traps, redirects and
+counter events happen only in the cycle in which the instruction goes. The data request is the one
+exception: it is sent as soon as the instruction is in MEM, and a flag records that it was accepted.
+Operands that become available while an instruction waits in EX are kept in the ID/EX register (spec
+section 7.2).
+
+**Alternatives.** One stall signal for the whole pipeline; sending the data request only when WB is
+empty; a buffer for data responses.
+
+**Reason.** With random memory delays any stage can wait for any number of cycles. If an effect were
+tied to "the instruction is in the stage", each one would need its own protection against happening
+twice. A global stall would hold up instructions that could finish and would put every wait condition
+on every register. Sending the request early keeps one load or store per cycle when the memory
+answers in one cycle, with two requests in flight when it does not. Since only MEM and WB can have a
+request in flight and responses come in order, each response finds its instruction in WB, and no
+buffer is needed.
+
+---
+
+## D-043: A harness build without the RVFI port
+
+**Decision.** The harness has a variant of the core with `RVFI_EN` = 0. It must be run with
+`--no-cosim`, and the run ends at the exit store. Assertion SVA-3 checks every RVFI output in it.
+
+**Alternatives.** Checking the disabled port only with lint and synthesis; turning co-simulation off
+silently for such a build.
+
+**Reason.** The FPGA builds use this configuration, so it must run programs and not only elaborate.
+Without packets nothing is compared, and that must be the user's visible choice (decision D-029).
+
+---
+
+## D-044: Mutants of the core are part of the harness tests
+
+**Decision.** `tb/harness/tests/mutants.py` lists changes to the core. The tests build each changed core
+and require a named program to stop with the expected message. An assertion on the core counts as done
+only when a mutant, or a driven input, has made it fail.
+
+**Alternatives.** Trying each error by hand once; waiting for the mutation tests of Phase 3.
+
+**Reason.** The same as for the block tests (decision D-041): a check that cannot fail looks like one
+that passes, and later changes to the core or the tests could disable it unnoticed. The Phase 3 mutants
+extend the same list. An unchanged mutant is not built again, so repeated runs stay short.

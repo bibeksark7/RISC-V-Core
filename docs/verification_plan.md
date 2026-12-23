@@ -61,7 +61,8 @@ INF-1 to INF-4 and INF-8 run on the stub core (decision D-025): `tb/harness/test
 INF-2 and `tb/harness/tests/test_harness.py` for the rest, both from `make -C tb/harness test`.
 Each check was also seen to fail: invalid ELF files, deliberate memory model faults and protocol
 violations, broken RVFI streams (`+stub_fault=`), unsupported HTIF commands and a program
-without an exit. The project hello-world runs on the harness once a core exists (Phase 2).
+without an exit. The project hello-world runs on the in-order core (`test_core.py`), with exit code 0
+and with exit code 3.
 
 INF-5 to INF-7 run on the stub core with the co-simulation test program
 (`tb/harness/stub/cosim_prog.S`): `tb/harness/tests/test_cosim.py`, from the same `make` target.
@@ -78,12 +79,12 @@ changed to set only the low 32 bits; no other test did.
 
 | ID | Feature | Method | Pass criterion / coverage | Phase | Status |
 |---|---|---|---|---|---|
-| ISA-1 | RV32I | riscv-tests `rv32ui-p-*` except `ma_data` (below) | all pass in co-simulation | 2 | planned |
-| ISA-2 | M extension | riscv-tests `rv32um-p-*`; division corner cases (divide by zero, overflow) | all pass; corner cases covered | 2 | planned |
-| ISA-3 | Zicsr | riscv-tests `rv32mi-p-csr` and `rv32mi-p-mcsr`, CSR-1 | all pass | 2 | planned |
-| ISA-4 | Zifencei | riscv-tests `rv32ui-p-fence_i`, self-modifying-code directed test | stores are fetched after FENCE.I | 2 | planned |
+| ISA-1 | RV32I | riscv-tests `rv32ui-p-*` except `ma_data` (below) | all pass in co-simulation | 2 | done |
+| ISA-2 | M extension | riscv-tests `rv32um-p-*`; division corner cases (divide by zero, overflow) | all pass; corner cases covered | 2 | done (`sw/directed/div_corners.S`) |
+| ISA-3 | Zicsr | riscv-tests `rv32mi-p-csr` and `rv32mi-p-mcsr`, CSR-1 | all pass | 2 | in progress: the riscv-tests pass; CSR-1 is open |
+| ISA-4 | Zifencei | riscv-tests `rv32ui-p-fence_i`, self-modifying-code directed test | stores are fetched after FENCE.I | 2 | done (`sw/directed/fence_i.S`) |
 | ISA-5 | Every opcode | functional coverage bin per instruction | 100% of implemented instructions retired in co-simulation | 3 | planned |
-| ISA-6 | Machine-mode behavior | riscv-tests `rv32mi-p-*` that apply to M-mode only (table below) | all applicable tests pass in co-simulation | 2 | planned |
+| ISA-6 | Machine-mode behavior | riscv-tests `rv32mi-p-*` that apply to M-mode only (table below) | all applicable tests pass in co-simulation | 2 | done |
 
 One `rv32ui-p` test does not apply. `ma_data` checks that misaligned loads and stores return the
 right data without a trap, but this core raises an exception for them (spec section 1). It fails
@@ -92,6 +93,11 @@ the `rv32mi` tests `ma_addr` and `*-misaligned` and by TRAP-1. The other 41 `rv3
 8 `rv32um-p` tests apply. `sw/riscv-tests/tests.txt` lists every test of the three suites with whether
 it applies; `scripts/riscv_tests_on_spike.py` checks the list and runs every test on Spike alone
 (results in `reports/riscv_tests_spike.txt`).
+
+`scripts/riscv_tests_on_core.py` runs every test that applies on the core in lockstep, in each delay
+profile and with several seeds. `tb/harness/tests/test_core.py` runs this script, hello-world and the
+directed programs, and then mutants of the core (`tb/harness/tests/mutants.py`), each of which a named
+assertion or program must catch.
 
 The `rv32mi-p` tests in the pinned riscv-tests, and which ones apply from Phase 2:
 
@@ -136,8 +142,8 @@ The `rv32mi-p` tests in the pinned riscv-tests, and which ones apply from Phase 
 
 | ID | Feature | Method | Pass criterion / coverage | Phase | Status |
 |---|---|---|---|---|---|
-| MEM-1 | Protocol | SVA on both ports (stable request while not ready, outstanding limit, one response per request) | no assertion failure in any run | 2 | in progress: fetch port done on the fetch unit alone (`tb/sva/fetch_sva.sv`) |
-| MEM-2 | Back-pressure | random ready and response delays in every co-simulation run | all tests still pass; delay bins covered | 2 | planned |
+| MEM-1 | Protocol | SVA on both ports (stable request while not ready, outstanding limit, one response per request) | no assertion failure in any run | 2 | done (`tb/sva/fetch_sva.sv`, `tb/sva/dmem_sva.sv`). Each part was seen to fail on each port: the stable request and the limit on mutants, a response without a request on the assertions alone (`tb/unit/port_sva`) |
+| MEM-2 | Back-pressure | random ready and response delays in every co-simulation run | all tests still pass; delay bins covered | 2 | done (`build/harness/port_stats.txt`) |
 | MEM-3 | PMA | accesses at region boundaries and outside every region | access fault raised before the access; no bus request issued | 2 | planned |
 
 ### 3.6 Assertions
@@ -147,10 +153,11 @@ pointers, handshakes) are added with each block and listed in its unit-test row.
 
 | ID | Property | Spec | Pass criterion | Phase | Status |
 |---|---|---|---|---|---|
-| SVA-1 | Interrupt inputs stay 0 before M4 | 3.2 | no failure in any run; fires for each line driven with `--drive-irq` | 2 | in progress |
-| SVA-2 | RVFI channel rules: valid channels contiguous from channel 0, `rvfi_order` increases by one across channels and cycles, a trap packet is the youngest valid channel, a serializing instruction retires alone | 10.2 | no failure in any run; each part fires on a stub that breaks it | 1 (stub), 2, 6 | in progress |
-| SVA-3 | Disabled RVFI port is constant zero | 10.2 | holds in an `RVFI_EN` = 0 build | 2 | planned |
-| SVA-4 | A discarded memory response (fetch response after a redirect, load response after a squash) changes no state: no register write, no wakeup, no fetch-queue entry, no RVFI packet | 3.3 | no failure in any run; fires on mutant MUT-13 | 2 (fetch), 5 (load) | in progress: fetch side done on the fetch unit alone (`tb/sva/fetch_sva.sv`); on the core with the pipeline |
+| SVA-1 | Interrupt inputs stay 0 before M4 | 3.2 | no failure in any run; fires for each line driven with `--drive-irq` | 2 | done |
+| SVA-2 | RVFI channel rules: valid channels contiguous from channel 0, `rvfi_order` increases by one across channels and cycles, a trap packet is the youngest valid channel, a serializing instruction retires alone | 10.2 | no failure in any run; each part fires on a stub that breaks it | 1 (stub), 2, 6 | in progress: no failure on the in-order core; two channels on a core in Phase 6 |
+| SVA-3 | Disabled RVFI port is constant zero | 10.2 | holds in an `RVFI_EN` = 0 build; fires when one output bit is not 0 | 2 | done |
+| SVA-4 | A discarded memory response (fetch response after a redirect, load response after a squash) changes no state: no register write, no wakeup, no fetch-queue entry, no RVFI packet | 3.3 | no failure in any run; fires on mutant MUT-13 | 2 (fetch), 5 (load) | in progress: fetch side done on the core. The in-order core never squashes a load after its request, and an assertion checks that (`tb/sva/inorder_sva.sv`); load side in Phase 5 |
+| SVA-5 | In-order pipeline control: FENCE.I leaves MEM only when every data request has been answered; at most one stall counter counts in a cycle | 5.2, 7.6 | no failure in any run; each fires on a mutant | 2 | done (`tb/sva/inorder_sva.sv`) |
 
 ### 3.7 In-order pipeline (spec 7)
 
@@ -167,6 +174,7 @@ pointers, handshakes) are added with each block and listed in its unit-test row.
 | PIPE-9 | CSR file | cocotb test: reset values, write masks, read-only and illegal addresses against the table in spec 4, trap entry, MRET and counters in random cycles; the table is checked against `reports/spike_csr_map.txt` | model match on every output | 2 | done (`tb/unit/csr_file`) |
 | PIPE-10 | Register file | cocotb test: random reads and writes, write-before-read in the same cycle, `x0` | model match; `x0` always reads 0 | 2 | done (`tb/unit/regfile`) |
 | PIPE-11 | Fetch unit and PMA check | cocotb test with random memory, decode and redirects, and directed redirects: while a request is stalled, with 1 and 2 requests in flight, a second redirect before the first target is requested; a full buffer; fetch faults | program order from each target with the right data; each kind of redirect seen more than 20 times in the random test; MEM-1 (fetch side) and SVA-4 hold | 2 | done (`tb/unit/fetch_unit`, `tb/unit/pma_check`) |
+| PIPE-12 | Store and load alignment | cocotb test against a byte memory: every size and offset, signed and unsigned, random data | model match | 2 | done (`tb/unit/mem_align`) |
 
 ### 3.8 Out-of-order core (spec 8)
 
@@ -220,7 +228,7 @@ pointers, handshakes) are added with each block and listed in its unit-test row.
 | MUT-10 | forwarding from the wrong store | OOO-9 | 7 | planned |
 | MUT-11 | load passes an older store with an unknown address | OOO-10 | 7 | planned |
 | MUT-12 | checkpoint taken before the branch's own rename, so it misses a JALR's `rd` mapping | OOO-2, OOO-5, FORM-3 | 5 | planned |
-| MUT-13 | discard of a stale memory response removed (fetch after a redirect, load after a squash) | SVA-4, MEM-2 co-simulation | 2 (fetch), 5 (load) | in progress: fetch side killed by SVA-4 and by the model comparison in `tb/unit/fetch_unit` |
+| MUT-13 | discard of a stale memory response removed (fetch after a redirect, load after a squash) | SVA-4, MEM-2 co-simulation | 2 (fetch), 5 (load) | in progress: fetch side killed by SVA-4 on the core and in `tb/unit/fetch_unit`; load side in Phase 5 |
 
 More mutants are added with each block. A surviving mutant is a test gap and is either fixed by
 a new test or recorded here as a gap with its reason.

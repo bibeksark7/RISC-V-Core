@@ -274,7 +274,9 @@ M1 events:
 **Attribution.** `mhpmcounter3` to `mhpmcounter6` divide the stall cycles by cause: each cycle adds
 to at most one of them. When several causes hold in the same cycle, the oldest stalled instruction
 decides, so the order is data memory, then multiply/divide, then load-use, then fetch. Cycles in
-which decode has no instruction because of an earlier flush count as fetch stalls.
+which decode has no instruction because of an earlier flush count as fetch stalls. An instruction
+that waits in EX for the data of a load counts as a data memory stall, so a load-use stall is only
+the one cycle that remains when the memory answers at once.
 `mhpmcounter7` and `mhpmcounter8` count flush events, not cycles, and are independent of the others
 (decision D-036).
 
@@ -320,7 +322,8 @@ harness reads the syscall block and its buffer from the memory model directly.
 the exit store is performed, its packet and those of older instructions may still be on their way.
 The harness keeps running until the packet of the exit store has been checked, so every instruction
 up to and including it is compared. It ignores further HTIF commands during that time. If the packet
-does not appear within 1000 cycles, the run ends with a harness error (decision D-034).
+does not appear within 1000 cycles, the run ends with a harness error (decision D-034). A build
+without the RVFI port has no packets, so its run ends when the exit store is performed.
 
 A run also ends with a failure when it exceeds a cycle limit (harness option), or when a
 co-simulation mismatch occurs.
@@ -390,7 +393,10 @@ responses to ID in order.
   results and load data). The newest value wins. `x0` is never forwarded. CSR-read results need
   no forwarding, because every CSR instruction restarts the younger instructions (section 7.5).
 - **Load-use:** an instruction in ID that reads the destination of a load in EX stalls one cycle.
-  It then receives the load data from WB.
+  It then receives the load data from WB, and waits in EX for as long as the data is not there.
+- **Waiting in EX:** the instruction that provides an operand can leave WB while the one that needs
+  it still waits in EX. The operand is therefore kept in the ID/EX register as soon as it is
+  available.
 - **Multiply/divide** work in EX, and younger instructions stall behind them. The unit has a
   valid/ready handshake, and nothing outside it depends on these latencies (decision D-037):
   - A latency of N cycles means that the result is valid N cycles after the cycle in which the
@@ -411,6 +417,14 @@ responses to ID in order.
   (section 12).
 - **Memory waits:** if `imem` or `dmem` is not ready, or a response is late, the stages behind it
   stall. Nothing is dropped.
+- **Data port:** a load or store sends its request as soon as it is in MEM, also while the
+  instruction in WB still waits for its response, and sends it once. It moves to WB when the request
+  is accepted and WB is free, and leaves WB with the response. At most two data requests are in
+  flight, and a response always belongs to the instruction in WB, so the core needs no buffer for
+  data responses. With `DMEM_MAX_OUTSTANDING` = 1 the request waits until WB has its response.
+- **Effects:** apart from this request, everything that an instruction changes outside its stage (a
+  redirect, a CSR, a counter, a register) happens in the cycle in which it leaves the stage. A stage
+  that waits therefore never repeats or loses an effect (decision D-042).
 
 ### 7.3 Control flow
 
@@ -804,7 +818,7 @@ simulation.
 | `--imem-ready P`, `--dmem-ready P` | 0.7 | probability that a port's `ready` is high in a cycle |
 | `--imem-lat MIN:MAX`, `--dmem-lat MIN:MAX` | 1:4 | response latency range in cycles |
 | `--load-only` | | load the ELF, print its entry point, HTIF words and segments, and exit |
-| `--no-cosim` | | run without Spike |
+| `--no-cosim` | | run without Spike. Required for a build without the RVFI port (`RVFI_EN` = 0), which has nothing to compare; such a build also rejects `--trace` |
 | `--num-hpm N` | 6 | implemented custom counters, for rule S2 |
 | `--no-sync RULE` | | disable sync rule S1, S2, S3, S4 or S6; for testing the harness only |
 | `--drive-irq LINE` | | hold interrupt input `m-soft`, `m-timer`, `m-ext` or `s-ext` at 1 after reset, to show that assertion SVA-1 fires; for testing the harness only |
@@ -820,10 +834,10 @@ simulation.
 | 4 | co-simulation mismatch |
 | 5 | an assertion failed in the simulation (SVA, `$error` or `$fatal`) |
 
-A mismatch or stream error found in a cycle is reported before an assertion that fails at the
-clock edge ending that cycle. After a stream error the harness still completes that clock edge, so
-that the simulator prints any assertion that fails there too. The simulator prints its own message
-for a failed assertion on standard output.
+A mismatch, stream error or memory protocol error found in a cycle is reported before an assertion
+that fails at the clock edge ending that cycle. After a stream or protocol error the harness still
+completes that clock edge, so that the simulator prints any assertion that fails there too. The
+simulator prints its own message for a failed assertion on standard output.
 
 **Output.** The program's console output goes to standard output. Harness messages go to
 standard error, each line starting with `harness:`: one `SYNC` line per override (section
