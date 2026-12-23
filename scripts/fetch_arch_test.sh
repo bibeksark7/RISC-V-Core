@@ -27,7 +27,8 @@ if [[ ! -e "$DEST" ]]; then
 fi
 
 [[ -d "$DEST/.git" ]] || die "$DEST exists but is not a git checkout"
-[[ "$(git -C "$DEST" rev-parse --show-toplevel)" == "$(cd "$DEST" && pwd -P)" ]] ||
+top="$(git -C "$DEST" rev-parse --show-toplevel)" || die "git failed in $DEST"
+[[ "$top" == "$(cd "$DEST" && pwd -P)" ]] ||
     die "$DEST is not the top of its own git checkout"
 
 if ! git -C "$DEST" cat-file -e "${ARCH_TEST_COMMIT}^{commit}" 2>/dev/null; then
@@ -36,7 +37,9 @@ fi
 git -C "$DEST" cat-file -e "${ARCH_TEST_COMMIT}^{commit}" ||
     die "pinned commit $ARCH_TEST_COMMIT not found upstream"
 
-if [[ -n "$(git -C "$DEST" status --porcelain --untracked-files=no 2>/dev/null)" ]]; then
+changes="$(git -C "$DEST" status --porcelain --untracked-files=no)" ||
+    die "git status failed in $DEST"
+if [[ -n "$changes" ]]; then
     die "$DEST has local changes; refusing to switch commits"
 fi
 

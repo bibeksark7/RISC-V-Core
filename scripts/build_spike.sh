@@ -71,7 +71,7 @@ git -C "$SRC" checkout --quiet --detach "$SPIKE_COMMIT"
 git -C "$SRC" submodule update --quiet --init --recursive
 clean_tree
 if ! tree_at_pin; then
-    echo "spike source tree is not at $SPIKE_COMMIT or has local changes:" >&2
+    echo "spike source tree is not at $SPIKE_COMMIT, has local changes, or git failed:" >&2
     git -C "$SRC" submodule status --recursive >&2 || true
     git -C "$SRC" status --short >&2 || true
     exit 1
@@ -87,7 +87,7 @@ mkdir -p "$SRC/build"
 )
 clean_tree
 if ! tree_at_pin; then
-    echo "the build changed tracked files in the spike source tree" >&2
+    echo "the build changed tracked files in the spike source tree, or git failed" >&2
     exit 1
 fi
 echo "$SPIKE_COMMIT" >"$STAMP"

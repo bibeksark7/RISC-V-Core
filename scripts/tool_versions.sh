@@ -120,6 +120,11 @@ entry "shellcheck" shellcheck_version
 echo
 
 echo "## Submodules (committed pins)"
-git -C "$ROOT" ls-files --stage -- third_party | awk '$1 == "160000" { print $4 ": " $2 }'
+if modules="$(git -C "$ROOT" ls-files --stage -- third_party)" && [[ -n "$modules" ]]; then
+    awk '$1 == "160000" { print $4 ": " $2 }' <<<"$modules"
+else
+    echo "third_party: MISSING"
+    missing=1
+fi
 
 exit "$missing"

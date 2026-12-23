@@ -159,3 +159,38 @@ Each entry has:
   "Spike source tree check fails when git fails" run both scripts' checks with a stub git that
   fails on `submodule status` or `status`. The second also runs with a working stub, which must be
   accepted, so a pass does not come from a broken setup.
+
+---
+
+## 9. More scripts used git's output without checking that git had succeeded
+
+- **Symptom:** none seen in a real run. After entry 8, every script under `scripts/` was searched
+  for the same mistake. With a git that fails, five more checks passed. The worst was the CI
+  check: it asked for the runs of an empty commit, `gh` ignores an empty commit filter, and the
+  check passed on the successful run of another commit.
+- **How found:** search of every git call in `scripts/`, then confirmed for each case with a stub
+  git before the fix. The empty commit filter was confirmed with the real `gh`.
+- **Root cause:** the same as entry 8: git's output was used, and its exit status was not. All
+  cases found, in both entries:
+
+  | Script | Use | With git failing, before the fix |
+  |---|---|---|
+  | `checkpoint.sh` | `submodules_at_pins`: `git submodule status` | passed (entry 8) |
+  | `checkpoint.sh` | `tree_clean`: `git status` | passed |
+  | `checkpoint.sh` | `ci_green`: `git rev-parse HEAD` | passed on any commit's successful run |
+  | `build_spike.sh` | `tree_at_pin`: `git submodule status` | passed (entry 8) |
+  | `build_spike.sh` | `tree_at_pin`: `git status` | passed (entry 8) |
+  | `build_verilator.sh` | `git status` before the build | built from an unchecked tree |
+  | `build_verilator.sh` | `git status` after the build | accepted the build |
+  | `fetch_arch_test.sh` | `git status` | accepted the checkout |
+  | `fetch_arch_test.sh` | `git rev-parse --show-toplevel` | failed, but only because the empty path did not match, and with the wrong message |
+  | `tool_versions.sh` | `git ls-files` piped to `awk` | left the submodules out of the report and exited 0 |
+
+  The remaining uses were already correct: `tool_versions.sh` checks its other git calls,
+  `spike_csr_probe.py` raises an error when a command fails, and plain assignments in scripts
+  with `set -e` stop the script.
+- **Fix:** each output is captured first, and a git failure fails the check. Commit `scripts:
+  check git's exit status wherever its output is used`.
+- **Regression test:** `scripts/git_failure_tests.sh`, seven phase 0 checkpoint checks, one for
+  each function or script above. Each runs the real check with a stub git that fails on one
+  command at a time, and once with git working, which must succeed.

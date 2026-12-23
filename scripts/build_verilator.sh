@@ -27,6 +27,15 @@ SRC="$TOOLS_DIR/src/verilator"
 PREFIX="$TOOLS_DIR/verilator"
 WANT="rev $VERILATOR_TAG"
 
+# tree_clean: no tracked file differs from the checked-out commit. git's output
+# is captured first, so a git failure fails the check instead of looking like
+# empty (clean) output.
+tree_clean() {
+    local changes
+    changes="$(git -C "$SRC" status --porcelain)" || return 1
+    [[ -z "$changes" ]]
+}
+
 installed_ok() {
     local v
     [[ -x "$PREFIX/bin/verilator" ]] || return 1
@@ -53,9 +62,9 @@ fi
 # Start from a clean tree: remove build products of any earlier attempt, then
 # refuse to build if tracked files differ from the tag.
 git -C "$SRC" clean -qxdf
-if [[ -n "$(git -C "$SRC" status --porcelain)" ]]; then
-    echo "verilator source tree has local changes:" >&2
-    git -C "$SRC" status --short >&2
+if ! tree_clean; then
+    echo "verilator source tree has local changes, or git failed:" >&2
+    git -C "$SRC" status --short >&2 || true
     exit 1
 fi
 
@@ -68,9 +77,9 @@ fi
     make install
 )
 
-if [[ -n "$(git -C "$SRC" status --porcelain)" ]]; then
-    echo "the build changed tracked files in the source tree:" >&2
-    git -C "$SRC" status --short >&2
+if ! tree_clean; then
+    echo "the build changed tracked files in the source tree, or git failed:" >&2
+    git -C "$SRC" status --short >&2 || true
     exit 1
 fi
 if ! installed_ok; then
