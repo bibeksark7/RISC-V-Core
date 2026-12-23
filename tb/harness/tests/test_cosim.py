@@ -361,6 +361,45 @@ def test_every_compared_field_and_rule_is_injected():
     assert {"R1", "R2", "W1", "W2", "W3"} <= rules
 
 
+# ----------------------------------------------------------------- INF-10
+
+
+@pytest.mark.parametrize("nret", [1, 2])
+@pytest.mark.parametrize("profile", list(PROFILES))
+def test_run_ends_after_the_exit_packet(prog, tmp_path, nret, profile):
+    """A core that writes a store before it retires it: every packet up to the
+    exit store's is still compared."""
+    r, trace = run_cosim(prog, nret, tmp_path, *PROFILES[profile], "+stub_late_store")
+    assert r.returncode == STATUS["pass"], r.stderr
+    assert r.stdout == "cosim ok\n"
+    assert trace == prog.trace[nret]
+    assert f"cosim compared {len(prog.records)} packets" in r.stderr
+
+
+@pytest.mark.parametrize("nret", [1, 2])
+def test_error_in_the_exit_packet_is_caught(prog, tmp_path, nret):
+    last = prog.records[-1]
+    assert "store_synced" in last["tags"]
+    r, _ = run_cosim(
+        prog,
+        nret,
+        tmp_path,
+        "+stub_late_store",
+        f"+stub_inject={field_code('mem_wdata')}",
+        f"+stub_inject_order={last['order']}",
+        "+stub_inject_xor=100",
+    )
+    assert r.returncode == STATUS["mismatch"], r.stderr
+    assert stopped_at(r.stderr) == last["order"]
+
+
+@pytest.mark.parametrize("nret", [1, 2])
+def test_missing_exit_packet_is_an_error(prog, tmp_path, nret):
+    r, _ = run_cosim(prog, nret, tmp_path, "+stub_late_store", "+stub_fault=lose_exit")
+    assert r.returncode == STATUS["error"], r.stderr
+    assert "exit store" in r.stderr and "1000 cycles" in r.stderr
+
+
 # ------------------------------------------------------------------ INF-7
 
 

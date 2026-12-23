@@ -28,6 +28,11 @@ class Htif {
 
     void on_write(uint32_t addr, unsigned wstrb);
 
+    // True if a write with these byte strobes touches the low word of tohost.
+    bool is_command_write(uint32_t addr, unsigned wstrb) const {
+        return (addr & ~3u) == tohost_ && (wstrb & 0xF) != 0;
+    }
+
     State state() const { return state_; }
     uint32_t exit_code() const { return exit_code_; }
     const std::string &error() const { return error_; }

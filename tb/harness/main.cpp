@@ -1,12 +1,14 @@
 // Test harness: runs a program on the core under test (spec sections 3, 6,
-// 10 and 11, verification plan INF-1 to INF-8).
+// 10 and 11, verification plan INF-1 to INF-10).
 //
 //   Vtb [options] <program.elf> [+plusargs for the simulation]
 //
 // The ELF is loaded into a RAM model shared by the instruction and data
 // ports. Each port has its own memory model with random back-pressure and
 // response delays. HTIF commands written to `tohost` end the run or print to
-// the console. Every RVFI packet is checked (channel and order rules) and can
+// the console. After the exit command the run goes on until the RVFI packet of
+// the exit store has been checked, because a core may write a store before it
+// reports it (spec section 6). Every RVFI packet is checked (channel and order rules) and can
 // be written to a trace file. Unless --no-cosim is given, Spike runs in
 // lockstep and every packet is compared with it (cosim.h).
 //
@@ -53,6 +55,8 @@ namespace {
 constexpr uint32_t RAM_BASE = 0x80000000u;
 constexpr uint32_t RESET_PC = 0x80000000u;
 constexpr unsigned RESET_CYCLES = 4;
+// Longest wait for the packet of the exit store after its write (spec 6).
+constexpr uint64_t EXIT_PACKET_CYCLES = 1000;
 
 enum Status { PASS = 0, FAIL = 1, TIMEOUT = 2, ERROR = 3, MISMATCH = 4 };
 
@@ -362,8 +366,14 @@ int run(const Options &opt, int argc, char **argv) {
         return ERROR;
     };
 
+    // Stores to the low word of tohost: performed on the data port up to the
+    // exit store, and checked on RVFI. They come in the same order, so the
+    // exit store's packet has been checked when the counts are equal.
+    uint64_t tohost_writes = 0, tohost_packets = 0;
+    uint64_t exit_cycle = 0;
+
     uint64_t cycle = 0;
-    for (; cycle < opt.max_cycles; cycle++) {
+    for (; cycle < opt.max_cycles || htif.state() == Htif::State::Exited; cycle++) {
         imem.begin_cycle(cycle);
         dmem.begin_cycle(cycle);
         top->imem_req_ready = imem.ready();
@@ -391,8 +401,12 @@ int run(const Options &opt, int argc, char **argv) {
             dreq.wdata = top->dmem_req_wdata;
             dreq.wstrb = top->dmem_req_wstrb;
             const auto acc = dmem.end_cycle(dreq);
-            if (acc && acc->req.we) {
+            if (acc && acc->req.we && htif.state() == Htif::State::Running) {
+                if (htif.is_command_write(acc->req.addr, acc->req.wstrb)) {
+                    tohost_writes++;
+                }
                 htif.on_write(acc->req.addr, acc->req.wstrb);
+                exit_cycle = cycle;
             }
 
             unsigned valid_bits = 0;
@@ -411,6 +425,9 @@ int run(const Options &opt, int argc, char **argv) {
                     top->final();
                     return MISMATCH;
                 }
+                if (htif.is_command_write(p.mem_addr, p.mem_wmask)) {
+                    tohost_packets++;
+                }
             }
         } catch (const MemPortError &e) {
             return report_error(e.what());
@@ -425,8 +442,14 @@ int run(const Options &opt, int argc, char **argv) {
             return report_error(std::string("HTIF: ") + htif.error());
         }
         if (htif.state() == Htif::State::Exited) {
-            cycle++;
-            break;
+            if (tohost_packets >= tohost_writes) {
+                cycle++;
+                break;
+            }
+            if (cycle - exit_cycle >= EXIT_PACKET_CYCLES) {
+                return report_error("no RVFI packet for the exit store within " + std::to_string(EXIT_PACKET_CYCLES) +
+                                    " cycles after its write");
+            }
         }
     }
     top->final();

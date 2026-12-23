@@ -27,7 +27,7 @@ void Htif::set_error(const std::string &msg) {
 }
 
 void Htif::on_write(uint32_t addr, unsigned wstrb) {
-    if (state_ != State::Running || (addr & ~3u) != tohost_ || (wstrb & 0xF) == 0) {
+    if (state_ != State::Running || !is_command_write(addr, wstrb)) {
         return;
     }
     const uint32_t low = mem_.read32(tohost_);
