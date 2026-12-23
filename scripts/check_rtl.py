@@ -10,6 +10,10 @@ level with its default parameters:
      submodules), a signal with several drivers or none, or a flip-flop with an
      asynchronous reset or set fails.
 
+A folder can have a file configurations.txt that lists more configurations to check, one
+per line: a module, then NAME=VALUE for a parameter or +NAME for a macro that is
+defined. Text after # is a comment.
+
 Packages are read first, in an order that satisfies their imports. At most
 --jobs modules are checked at a time (default 2). Exits 1 if any check fails.
 
@@ -65,6 +69,22 @@ def order_packages(packages: list[Path]) -> list[Path]:
     return ordered
 
 
+def read_configurations(folders: list[Path], modules: set[str]) -> list[tuple[str, list[str]]]:
+    """(module, settings) of every line of the folders' configurations.txt."""
+    out = []
+    for file in (d / "configurations.txt" for d in folders):
+        for line in file.read_text().splitlines() if file.exists() else []:
+            module, *settings = line.partition("#")[0].split() or [""]
+            if not module:
+                continue
+            if module not in modules or not settings:
+                sys.exit(f"{file}: needs a module of the folder and its settings: {line}")
+            if not all(re.fullmatch(r"\+\w+|\w+=[\w']+", s) for s in settings):
+                sys.exit(f"{file}: a setting must be NAME=VALUE or +NAME: {line}")
+            out.append((module, settings))
+    return out
+
+
 def run(cmd: list[str]) -> tuple[bool, str]:
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_S, cwd=ROOT)
@@ -73,17 +93,19 @@ def run(cmd: list[str]) -> tuple[bool, str]:
     return r.returncode == 0, r.stdout + r.stderr
 
 
-def lint(top: str, sources: list[Path]) -> tuple[bool, str]:
+def lint(top: str, settings: list[str], sources: list[Path]) -> tuple[bool, str]:
     cmd = ["verilator", "--lint-only", "-Wall", "--quiet", "--top-module", top]
+    cmd += [f"+define{s}" if s[0] == "+" else f"-G{s}" for s in settings]
     return run([*cmd, *map(str, sources)])
 
 
-def synthesize(top: str, sources: list[Path]) -> tuple[bool, str]:
+def synthesize(top: str, settings: list[str], sources: list[Path]) -> tuple[bool, str]:
+    options = " ".join(f"-D {s[1:]}" if s[0] == "+" else f"-G {s}" for s in settings)
     # read_slang takes file names as they are, without quotes.
     files = " ".join(map(str, sources))
     script = "; ".join(
         [
-            f"read_slang --top {top} {files}",
+            f"read_slang --top {top} {options} {files}",
             f"hierarchy -check -top {top}",
             "proc",
             f"select -assert-none {FORBIDDEN_CELLS}",
@@ -116,19 +138,25 @@ def main() -> int:
         return 0
     sources = [*packages, *modules]
 
-    def check(module: Path) -> tuple[bool, str]:
+    checks: list[tuple[str, list[str]]] = [(m.stem, []) for m in modules]
+    extra = read_configurations(args.folders, {m.stem for m in modules})
+    checks += extra
+
+    def check(item: tuple[str, list[str]]) -> tuple[bool, str]:
+        module, settings = item
+        name = " ".join([module, *settings])
         for step, function in (("lint", lint), ("Yosys", synthesize)):
-            ok, out = function(module.stem, sources)
+            ok, out = function(module, settings, sources)
             if not ok:
-                return False, f"FAIL  {module.stem} ({step})\n{out.rstrip()}"
-        return True, f"PASS  {module.stem}"
+                return False, f"FAIL  {name} ({step})\n{out.rstrip()}"
+        return True, f"PASS  {name}"
 
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-        results = list(pool.map(check, modules))
+        results = list(pool.map(check, checks))
     for _, text in results:
         print(text)
     failed = sum(not ok for ok, _ in results)
-    print(f"{len(modules)} modules checked, {failed} failed")
+    print(f"{len(modules)} modules and {len(extra)} more configurations checked, {failed} failed")
     return 1 if failed else 0
 
 

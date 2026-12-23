@@ -1,0 +1,7 @@
+# Configurations that scripts/check_rtl.py checks besides each module with its
+# default parameters.
+inorder_core  RVFI_EN=0             # FPGA builds
+inorder_core  +RISCV_FORMAL_ALTOPS  # riscv-formal
+inorder_core  RVFI_EN=0 NUM_HPM=1 IMEM_MAX_OUTSTANDING=1 DMEM_MAX_OUTSTANDING=1  # smallest
+rvfi_port     RVFI_EN=0
+muldiv        +RISCV_FORMAL_ALTOPS

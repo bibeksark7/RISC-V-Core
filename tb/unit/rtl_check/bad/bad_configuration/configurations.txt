@@ -1,0 +1,3 @@
+bad_configuration WIDTH=3
+bad_configuration WIDTH=5
+bad_configuration +WITH_LATCH

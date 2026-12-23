@@ -20,7 +20,7 @@ def test_good_modules_pass():
     r = check(HERE / "good")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "PASS  style_good" in r.stdout and "PASS  style_compare" in r.stdout
-    assert "2 modules checked, 0 failed" in r.stdout
+    assert "2 modules and 0 more configurations checked, 0 failed" in r.stdout
 
 
 @pytest.mark.parametrize(
@@ -47,6 +47,29 @@ def test_module_must_have_the_file_name():
     assert "must hold one module or package named wrong_name" in r.stderr
 
 
+def test_bad_configuration_fails():
+    """The module is good with its defaults and bad in two other configurations: one set
+    by a parameter, one by a macro."""
+    r = check(HERE / "bad" / "bad_configuration")
+    assert r.returncode == 1, r.stdout + r.stderr
+    assert "PASS  bad_configuration\n" in r.stdout
+    assert "PASS  bad_configuration WIDTH=3\n" in r.stdout
+    assert "FAIL  bad_configuration WIDTH=5 (lint)" in r.stdout
+    assert "FAIL  bad_configuration +WITH_LATCH (Yosys)" in r.stdout
+    assert "1 modules and 3 more configurations checked, 2 failed" in r.stdout
+
+
+@pytest.mark.parametrize("line", ["other WIDTH=3", "style_good", "style_good WIDTH"])
+def test_configuration_file_must_be_valid(tmp_path, line):
+    for f in (HERE / "good").glob("*.sv"):
+        (tmp_path / f.name).write_text(f.read_text())
+    (tmp_path / "configurations.txt").write_text(line + "\n")
+    r = check(tmp_path)
+    assert r.returncode == 1
+    assert "configurations.txt: " in r.stderr
+
+
 def test_every_bad_module_is_tested():
     parametrized = {case[0] for case in test_bad_module_fails.pytestmark[0].args[1]}
-    assert {d.name for d in (HERE / "bad").iterdir()} == parametrized | {"wrong_name"}
+    others = {"wrong_name", "bad_configuration"}
+    assert {d.name for d in (HERE / "bad").iterdir()} == parametrized | others
