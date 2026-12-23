@@ -862,7 +862,7 @@ so the error cannot show. The mutant `hpm_counters_not_reset` passes the reset v
 default and fails it with random values. Some registers have no reset by design and hold random values
 too: the contents of the pipeline registers (`ex_q`, `mem_q`, `wb_q`), the fetch buffer (`buf_q`) and the
 data registers of the multiply/divide unit. The valid bits, counts and busy flags that guard them are
-reset, so their contents must not be used before they are written; a use shows as a mismatch.
+reset, so their contents must not be used before they are written; a use can show as a mismatch.
 
 ---
 
