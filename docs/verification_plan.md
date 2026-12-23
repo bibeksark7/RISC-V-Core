@@ -75,10 +75,10 @@ changed to set only the low 32 bits; no other test did.
 
 | ID | Feature | Method | Pass criterion / coverage | Phase | Status |
 |---|---|---|---|---|---|
-| ISA-1 | RV32I | riscv-tests `rv32ui-p-*` except `ma_data` (below), ACT4 `I` | all pass in co-simulation | 2 | planned |
-| ISA-2 | M extension | riscv-tests `rv32um-p-*`, ACT4 `M`; division corner cases (divide by zero, overflow) | all pass; corner cases covered | 2 | planned |
-| ISA-3 | Zicsr | ACT4 `Zicsr`, CSR-1 | all pass | 2 | planned |
-| ISA-4 | Zifencei | ACT4 `Zifencei`, self-modifying-code directed test | stores are fetched after FENCE.I | 2 | planned |
+| ISA-1 | RV32I | riscv-tests `rv32ui-p-*` except `ma_data` (below) | all pass in co-simulation | 2 | planned |
+| ISA-2 | M extension | riscv-tests `rv32um-p-*`; division corner cases (divide by zero, overflow) | all pass; corner cases covered | 2 | planned |
+| ISA-3 | Zicsr | riscv-tests `rv32mi-p-csr` and `rv32mi-p-mcsr`, CSR-1 | all pass | 2 | planned |
+| ISA-4 | Zifencei | riscv-tests `rv32ui-p-fence_i`, self-modifying-code directed test | stores are fetched after FENCE.I | 2 | planned |
 | ISA-5 | Every opcode | functional coverage bin per instruction | 100% of implemented instructions retired in co-simulation | 3 | planned |
 | ISA-6 | Machine-mode behavior | riscv-tests `rv32mi-p-*` that apply to M-mode only (table below) | all applicable tests pass in co-simulation | 2 | planned |
 
@@ -196,7 +196,7 @@ pointers, handshakes) are added with each block and listed in its unit-test row.
 | RAND-1 | In-house generator | profiles: hazard-heavy, branch-heavy, memory-aliasing, trap-heavy, CSR; nightly seed sweeps of millions of instructions | at least 10 million instructions per core version match Spike across logged seeds | 3 (in-order), 5-7 | planned |
 | RAND-2 | riscv-dv pygen | default instruction streams (needs the PyVSC package, decided in Phase 3 with a decision record) | same as RAND-1 | 3 | planned |
 | RAND-3 | Replay | rerun a failing seed | identical failure | 3 | planned |
-| COMP-1 | ACT4 compliance | I, M, Zicsr, Zifencei, machine-mode tests | all pass | 3 | planned |
+| COMP-1 | ACT4 compliance | the `I`, `M`, `Zicsr` and `Zifencei` suites and the machine-mode tests, on every feature that ISA-1 to ISA-4 test with riscv-tests | all pass | 3 | planned |
 
 ### 3.11 Mutation testing
 
