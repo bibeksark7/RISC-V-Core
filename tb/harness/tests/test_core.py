@@ -321,7 +321,12 @@ CAUGHT = [
         "assertion",
         "inorder_sva: FENCE.I did not wait for the data port",
     ),
-    ("disabled_rvfi_not_zero", "hello0", "assertion", "SVA-3: an RVFI output is not 0"),
+    (
+        "disabled_rvfi_not_zero",
+        "hello0",
+        "assertion",
+        "SVA-3: an RVFI output is not 0 although the port is disabled",
+    ),
     (
         "load_use_counted_during_memory_stall",
         "rv32ui-p-ld_st",

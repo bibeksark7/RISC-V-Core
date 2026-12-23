@@ -1,7 +1,9 @@
-"""The assertion for a response without a request (verification plan MEM-1).
+"""Assertions that no other test makes fail: a response without a request
+(verification plan MEM-1), and a redirect to an address that is not a multiple of 4.
 
-A correct memory never gives one, and no error in the core can cause one, so the
-assertion modules are simulated on their own, with their inputs driven directly.
+A correct memory never gives such a response, and no error in the core can cause
+one. The core checks a target before it redirects. So the assertion modules are
+simulated on their own, with their inputs driven directly.
 """
 
 import pytest
@@ -26,3 +28,15 @@ def test_response_without_request_is_caught(block):
         run_block(block, "cocotb_port_sva", "response_without_request")
     assert MESSAGES[block.top] in str(e.value)
     print(f"  {block.top} fires: {MESSAGES[block.top]}")
+
+
+def test_aligned_redirect_is_accepted():
+    assert run_block(FETCH, "cocotb_port_sva", "redirect_to_word") == 1
+
+
+def test_misaligned_redirect_is_caught():
+    message = "fetch_sva: the redirect target is not a multiple of 4"
+    with pytest.raises(UnitTestError) as e:
+        run_block(FETCH, "cocotb_port_sva", "misaligned_redirect")
+    assert message in str(e.value)
+    print(f"  fetch_sva fires: {message}")

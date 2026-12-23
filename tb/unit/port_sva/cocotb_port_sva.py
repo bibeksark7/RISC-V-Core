@@ -43,3 +43,24 @@ async def response_without_request(dut):
     response.value = 1
     for _ in range(3):
         await FallingEdge(dut.clk)
+
+
+async def redirect(dut, target):
+    await start(dut)
+    dut.i_redirect.value = 1
+    dut.i_redirect_pc.value = target
+    await FallingEdge(dut.clk)
+    dut.i_redirect.value = 0
+    for _ in range(3):
+        await FallingEdge(dut.clk)
+
+
+@cocotb.test()
+async def redirect_to_word(dut):
+    await redirect(dut, 0x80000004)
+
+
+@cocotb.test()
+async def misaligned_redirect(dut):
+    """The assertion ends the simulation, so this test does not finish."""
+    await redirect(dut, 0x80000006)
