@@ -993,19 +993,31 @@ RTL or the Python models of the unit tests.
 
 ---
 
-## D-054: The `csrc_inc` checks stay in the report as failing
+## D-054: `csrc_inc` runs with a patch
 
-**Decision.** riscv-formal's `csrc_inc` check fails for `mcycle` and `minstret` on this core and is run and
-reported unchanged. Whether it is corrected, replaced or dropped is open.
+**Decision.** riscv-formal's `csrc_inc` check has a fault: it rejects correct runs. The patch
+`tb/formal/patches/csrc_inc_remembers_a_write.patch` corrects it in the generated copy of the checks. The
+submodule is not changed. A patch that does not apply exactly, for example because riscv-formal has
+corrected the fault, ends the run.
 
-**Alternatives.** Correcting the check in the copy that is run; a check of our own; removing it from the
-configuration, because `csrc_upcnt` covers traces without writes.
+**Alternatives.** The check as it is, which fails on this core; a check of our own; no `csrc_inc` check,
+because `csrc_upcnt` covers traces without writes.
 
-**Reason.** The counterexample is a correct run. One instruction reads 9 from `mcycle` and writes 2, and
-the next one, four cycles later, reads 5. The check allows a smaller value if the earlier instruction also
-wrote the counter, but it clears its record of the write in every cycle, so it only knows of a
-write in the cycle just before the read. This core always needs more cycles between two CSR
-instructions. A check is not changed only because it fails, so the open point stays visible.
+**Reason.** The fault is in riscv-formal, not in the core. The counterexample is a correct run: one
+instruction reads 9 from `mcycle` and writes 2, and the next one, four cycles later, reads 5. The ISA
+defines a write to a counter as taking the place of that cycle's increment, so the counter goes on from
+2. The check does allow a smaller value if the earlier instruction also wrote the counter, but it clears
+its record of the write (`csr_written`) in every cycle and not at the next read. It therefore only
+knows of a write in the cycle just before the check, and rejects a legal write that is read back later.
+The patch moves that one line into the branch in which a new read replaces the stored values. The assertion
+is unchanged. A test of the runner shows that the check without the patch still fails on the correct
+core and passes with it. The patched check still finds counters that count down.
+
+**Known gap.** No check finds a core that ignores a write to `mcycle` or `minstret` and keeps counting.
+`csrw` compares the instruction with the value that the RVFI port reports for it, not with a later read;
+`csrc_inc` also accepts any value that is not below the earlier read; `csrc_upcnt` assumes that there is
+no write. The report lists these mutants as `gap`, and the runner fails if one of the listed checks finds them after
+all. The directed program `sw/directed/counters.S` writes both counters and reads them back (CNT-1, CNT-2).
 
 ---
 
