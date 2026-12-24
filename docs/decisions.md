@@ -996,7 +996,8 @@ RTL or the Python models of the unit tests.
 ## D-054: `csrc_inc` runs with a patch
 
 **Decision.** riscv-formal's `csrc_inc` check has a fault: it rejects correct runs. The patch
-`tb/formal/patches/csrc_inc_remembers_a_write.patch` corrects it in the generated copy of the checks. The
+`tb/formal/patches/csrc_inc_remembers_a_write.patch` corrects it in the generated copy of the checks, and
+adds an assertion: after a write, the next read of the counter is not below the written value. The
 submodule is not changed. A patch that does not apply exactly, for example because riscv-formal has
 corrected the fault, ends the run.
 
@@ -1009,15 +1010,19 @@ defines a write to a counter as taking the place of that cycle's increment, so t
 2. The check does allow a smaller value if the earlier instruction also wrote the counter, but it clears
 its record of the write (`csr_written`) in every cycle and not at the next read. It therefore only
 knows of a write in the cycle just before the check, and rejects a legal write that is read back later.
-The patch moves that one line into the branch in which a new read replaces the stored values. The assertion
-is unchanged. A test of the runner shows that the check without the patch still fails on the correct
-core and passes with it. The patched check still finds counters that count down.
+The patch moves that one line into the branch in which a new read replaces the stored values. A test of
+the runner shows that the check without the patch still fails on the correct core and passes with it.
 
-**Known gap.** No check finds a core that ignores a write to `mcycle` or `minstret` and keeps counting.
-`csrw` compares the instruction with the value that the RVFI port reports for it, not with a later read;
-`csrc_inc` also accepts any value that is not below the earlier read; `csrc_upcnt` assumes that there is
-no write. The report lists these mutants as `gap`, and the runner fails if one of the listed checks finds them after
-all. The directed program `sw/directed/counters.S` writes both counters and reads them back (CNT-1, CNT-2).
+**The added assertion.** riscv-formal's own assertion is unchanged. It also accepts any value that is not
+below the earlier read, so it does not find a core that ignores a write to `mcycle` or `minstret` and
+keeps counting. The other counter checks do not find it either: `csrw` compares the instruction with the
+value that the RVFI port reports for it, not with a later read, and `csrc_upcnt` assumes that there is no
+write. The second assertion closes this gap. It only adds a requirement, so it cannot hide an error that the
+first one finds. The check assumes that the written value has bit 31 clear, so the low half does not
+wrap within the depth of the check.
+
+The patched check finds counters that count down and counters that ignore a write, on both `mcycle` and
+`minstret`.
 
 ---
 
@@ -1035,3 +1040,20 @@ results of the ALU, the loads and the CSR reads it takes about a minute at the d
 requires. A free value can only add behavior, so it can make a check fail on a correct core but cannot
 make it pass on a wrong one. The first was seen once: with a free `mepc` the PC could be misaligned, and the branch check failed. A
 free value of fetched instructions made the register check slower, so the fetch unit stays.
+
+---
+
+## D-056: The formal checks run in two CI jobs
+
+**Decision.** The `full` workflow divides the formal checks between two jobs that run at the same time. Each
+takes every second check of the list (`--share K/N` of `scripts/formal_checks.py`) with its depth guard
+and mutants.
+
+**Alternatives.** One job with a longer limit; one job for the proofs and one for the guards and mutants;
+lists of checks written by hand.
+
+**Reason.** One job could come close to its time limit on a slow machine. Neighbours in the list are checks
+of the same kind and take about the same time, so taking every second one gives two nearly equal halves
+without a list to maintain. The runner accepts a mutant only if the check passes on the correct core, so
+the three runs of a check stay in one job. The number of shares comes from the job matrix and not from a
+second constant, so adding or removing a share cannot leave checks out in silence.
