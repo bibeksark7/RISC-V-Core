@@ -308,6 +308,60 @@ no_planned_rows() {
         END { print rows + 0 " rows"; exit bad || !rows }' "${2:-docs/verification_plan.md}"
 }
 
+# rows_closed <phase> [plan]: every row whose last phase is this one or an earlier
+# one is "done" or "gap". A row that continues in a later phase must say that its
+# part for this phase is done: "in progress: ... done ...".
+rows_closed() {
+    awk -F'|' -v phase="$1" '
+        NF >= 7 && $2 ~ /^ [A-Z]+-[0-9]+ $/ {
+            # The phase column has numbers, ranges ("5-7") and notes in parentheses.
+            n = split($(NF - 2), words, /[^0-9]+/)
+            last = -1; named = 0
+            for (i = 1; i <= n; i++) if (words[i] != "") {
+                if (words[i] + 0 > last) last = words[i] + 0
+                if (words[i] + 0 == phase) named = 1
+            }
+            status = $(NF - 1)
+            if (last <= phase) {
+                rows++
+                if (status !~ /^ *(done|gap)/) { print "not closed:" $2 status; bad = 1 }
+            } else if (named) {
+                rows++
+                if (status !~ /^ *(done|gap|in progress:.*done)/) { print "part not done:" $2 status; bad = 1 }
+            }
+        }
+        END { print rows + 0 " rows"; exit bad || !rows }' "${2:-docs/verification_plan.md}"
+}
+
+# rows_closed_tested: the rule rejects each status that it must reject.
+rows_closed_tested() {
+    local plan rc=0 row want
+    plan="$(mktemp)"
+    while IFS='/' read -r want row; do
+        printf '| ID | F | M | P | Phase | Status |\n|---|---|---|---|---|---|\n%s\n' "$row" >"$plan"
+        expect_status "$row" "$want" rows_closed 3 "$plan" || rc=1
+    done <<'EOF'
+ok/| A-1 | f | m | p | 3 | done |
+ok/| A-1 | f | m | p | 2 | gap: reason |
+ok/| A-1 | f | m | p | 3 (in-order), 5-7 | in progress: in-order part done |
+fail/| A-1 | f | m | p | 3 | in progress: half done |
+fail/| A-1 | f | m | p | 2, 3 | planned |
+fail/| A-1 | f | m | p | 3, 5 | planned |
+fail/| A-1 | f | m | p | 3, 5 | in progress |
+fail/| A-1 | f | m | p | 5 | done |
+EOF
+    rm "$plan"
+    return "$rc"
+}
+
+formal_report_current() {
+    "$PROJECT_VENV/bin/python" scripts/formal_checks.py --check-report reports/formal_inorder.txt
+}
+
+formal_tests() {
+    "$PROJECT_VENV/bin/python" -m pytest -q -p no:cacheprovider tb/formal/tests
+}
+
 # ----------------------------------------------------------------- phases
 
 phase0() {
@@ -362,6 +416,17 @@ phase2() {
     check "no phase 2 row of the verification plan is left as planned" no_planned_rows 2
 }
 
+# Phase 3 repeats every phase 2 check, then adds its own. It is not complete: the
+# checks of random programs, compliance, coverage and mutants come with them, and
+# until then the last check fails.
+phase3() {
+    phase2
+    check "every formal check passes and finds its mutant, for the current sources" formal_report_current
+    check "formal runner reports every kind of worthless check" formal_tests
+    check "rule for closed rows of the verification plan is tested" rows_closed_tested
+    check "every phase 3 row of the verification plan is closed" rows_closed 3
+}
+
 # ------------------------------------------------------------------- main
 
 if [[ $# -ne 1 ]]; then
@@ -374,6 +439,7 @@ case "$phase" in
 0) phase0 ;;
 1) phase1 ;;
 2) phase2 ;;
+3) phase3 ;;
 *)
     echo "checkpoint: phase $phase has no checks defined yet" >&2
     exit 2
