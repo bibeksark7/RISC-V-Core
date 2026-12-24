@@ -1,0 +1,19 @@
+riscv-formal: csrc_inc must remember a write until the next read
+
+The check allows a smaller value if the earlier instruction also wrote the
+counter. It clears csr_written in every cycle, so it only knows of a write
+in the cycle just before the check. Clear it when the next read replaces the
+shadow values instead.
+
+--- a/checks/rvfi_csrc_inc_check.sv
++++ b/checks/rvfi_csrc_inc_check.sv
+@@ -76,8 +76,8 @@
+ 					assert(csr_insn_rdata >= rdata_shadow || (csr_written && csr_insn_rdata >= wdata_shadow));
+ 				end
+ 			end else begin
+-				csr_written = 0;
+ 				if (csr_read_valid && csr_insn_under_test) begin
++					csr_written = 0;
+ 					if (csr_write_valid) begin
+ 						assume(csr_insn_wdata[`RISCV_FORMAL_XLEN-1] == 0);
+ 						wdata_shadow = csr_insn_wdata;

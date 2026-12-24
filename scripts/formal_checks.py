@@ -14,8 +14,16 @@ SymbiYosys (docs/spec.md, section 12.1):
   mutant   the check on a core with one error, at the same depth. It must fail in an
            assertion of the check.
 
+The patches in tb/formal/patches correct faults in riscv-formal's own checks. They are
+applied to a copy, never to the submodule, and a patch that does not apply exactly ends
+the run.
+
 The cover check of the wrapper has only cover statements: its proof is that all are
 reached, and its mutant that one is not.
+
+GAPS lists mutants that no check finds. The checks closest to such an error run on it and
+are reported as "not-found"; one that does find it is an error, because the list is
+then out of date.
 
 A timeout, an error of a tool, a missing result, a check that is not in the list
 and a listed check that does not exist are all failures. Prints one line per
@@ -45,10 +53,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tb" / "formal"))
-from check_list import CHECKS, CUTS, MUTANTS, NOT_REACHED, SLOW_PATH_BY
+from check_list import CHECKS, CUTS, GAPS, MUTANTS, NOT_REACHED, SLOW_PATH_BY
 
 ROOT = Path(__file__).resolve().parent.parent
 FORMAL = ROOT / "tb" / "formal"
+PATCHES = FORMAL / "patches"
 RISCV_FORMAL = ROOT / "third_party" / "riscv-formal"
 BUILD = ROOT / "build" / "formal"
 CORE = "inorder"
@@ -57,6 +66,7 @@ TIMEOUT_S = 900
 SOURCES = (
     "tb/formal/check_list.py",
     "tb/formal/checks.cfg",
+    "tb/formal/patches",
     "tb/formal/pma_map.sv",
     "tb/formal/wrapper.sv",
     "scripts/formal_checks.py",
@@ -75,18 +85,35 @@ class Result:
 # ------------------------------------------------------------------ generation
 
 
-def make_base(name: str, config: Path, rtl: Path, formal: Path = FORMAL) -> Path:
+def apply_patches(folder: Path, patches: Path) -> None:
+    """Apply every patch to the copy of riscv-formal in folder. Each must fit exactly."""
+    for file in sorted(patches.glob("*.patch")):
+        r = subprocess.run(
+            ["patch", "-p1", "--batch", "--forward", "--fuzz=0", f"--input={file}"],
+            cwd=folder,
+            capture_output=True,
+            text=True,
+        )
+        if r.returncode != 0:
+            sys.exit(f"formal_checks: {file.name} does not apply to riscv-formal:\n{r.stdout}")
+
+
+def make_base(
+    name: str, config: Path, rtl: Path, formal: Path = FORMAL, patches: Path = PATCHES
+) -> Path:
     """Generate the checks for the RTL in a folder of their own; return that folder.
 
     riscv-formal's generator writes next to the core's configuration, and expects
-    its own files two levels up. Links give it that without a change to the submodule.
+    its own files two levels up. A patched copy of the checks and a link give it that
+    without a change to the submodule.
     """
     base = BUILD / name
     shutil.rmtree(base, ignore_errors=True)
     core = base / "cores" / CORE
     core.mkdir(parents=True)
-    for folder in ("checks", "insns"):
-        (base / folder).symlink_to(RISCV_FORMAL / folder)
+    shutil.copytree(RISCV_FORMAL / "checks", base / "checks")
+    apply_patches(base, patches)
+    (base / "insns").symlink_to(RISCV_FORMAL / "insns")
     (core / "formal").symlink_to(formal)
     shutil.copy(config, core / "checks.cfg")
     # The package first: slang reads the files in this order.
@@ -272,8 +299,15 @@ def report_errors(report: str, expected_versions: list[str], depths: dict[str, s
         f"not in the report: {v}" for v in expected_versions if f"# {v}" not in report.split("\n")
     ]
     rows = {}
+    gaps = []
     for line in report.splitlines():
         if line.startswith(("#", "check ")):
+            continue
+        if line.startswith("gap "):
+            _, name, depth, result, _, mutant = line.split(maxsplit=5)
+            gaps.append((name, mutant))
+            if depth != depths.get(name) or result != "not-found":
+                errors.append(f"gap {name} {mutant}: depth {depth}, {result}")
             continue
         name, *cells = line.split(maxsplit=7)
         if name in rows or name not in CHECKS:
@@ -296,6 +330,8 @@ def report_errors(report: str, expected_versions: list[str], depths: dict[str, s
             errors.append(f"{name}: proof {proof}, reach {reach}")
         if killed != mutant or not re.match(r"(rvfi_\w+\.sv:\d+|wrapper\.)", place):
             errors.append(f"{name}: mutant {killed}: {place}")
+    if sorted(gaps) != sorted(GAPS):
+        errors.append(f"gaps in the report: {sorted(gaps)}, listed: {sorted(GAPS)}")
     return errors
 
 
@@ -346,8 +382,9 @@ def main() -> int:
         ap.error("no check has such a name")
 
     mutant_folders = {}
+    gaps = [g for g in GAPS if g[0] in chosen and "mutant" in args.parts]
     if "mutant" in args.parts:
-        for mutant in sorted({CHECKS[c] for c in chosen}):
+        for mutant in sorted({CHECKS[c] for c in chosen} | {m for _, m in gaps}):
             rtl = make_mutant(mutant)
             mutant_folders[mutant] = make_base(f"on_{mutant}", args.config, rtl)
 
@@ -365,7 +402,7 @@ def main() -> int:
     print("# depth: check cycle, or start/check or start/trigger/check. reach: assertions reached")
     print("# at that depth after the slow memory paths. Times are wall clock seconds.")
     print(
-        f"{'check':<24}{'depth':<9}{'proof':<8}{'s':<5}{'reach':<7}{'s':<5}"
+        f"{'check':<24}{'depth':<9}{'proof':<15}{'s':<5}{'reach':<11}{'s':<5}"
         f"{'mutant':<30}{'s':<5}mutant fails at"
     )
     bad = 0
@@ -378,6 +415,7 @@ def main() -> int:
             for part in args.parts
             if not (check == "cover" and part == "reach")  # it is one itself
         }
+        gap_runs = {g: pool.submit(run_proof, g[0], mutant_folders[g[1]]) for g in gaps}
         for check in chosen:
             cells = {p: runs[check, p].result() for p in args.parts if (check, p) in runs}
             if "mutant" in cells and "proof" in cells and not cells["proof"].ok:
@@ -397,11 +435,24 @@ def main() -> int:
 
             proof, reach, mutant = cell("proof"), cell("reach"), cell("mutant")
             print(
-                f"{check:<24}{depths[check]:<9}{proof[0]:<8}{proof[1]:<5}{reach[0]:<7}{reach[1]:<5}"
+                f"{check:<24}{depths[check]:<9}{proof[0]:<14} {proof[1]:<5}{reach[0]:<10} "
+                f"{reach[1]:<5}"
                 f"{CHECKS[check]:<30}{mutant[1]:<5}{mutant[0]}",
                 flush=True,
             )
-    print(f"# {len(chosen)} checks, {len(runs)} runs, {bad} not as required.")
+        if gaps:
+            print("# Known gaps: errors in the core that no check finds, on the closest checks.")
+        for (check, mutant), run in gap_runs.items():
+            r = run.result()
+            total["mutant"] += r.seconds
+            text = "not-found" if r.ok else f"BAD({r.text})"
+            if not r.ok:
+                bad += 1
+                print(f"{check} gap {mutant}: {r.text}\n{r.log[-2500:]}", file=sys.stderr)
+            print(
+                f"gap {check:<24}{depths[check]:<9}{text:<14} {r.seconds!s:<5}{mutant}", flush=True
+            )
+    print(f"# {len(chosen)} checks, {len(runs) + len(gap_runs)} runs, {bad} not as required.")
     seconds = ", ".join(f"{p} {total[p]}" for p in args.parts)
     elapsed = round(time.monotonic() - begin)
     print(f"# solver seconds: {seconds}. Elapsed {elapsed} s, {args.jobs} jobs.")

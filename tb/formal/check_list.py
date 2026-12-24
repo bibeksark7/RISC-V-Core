@@ -3,6 +3,7 @@
 CHECKS       every check that checks.cfg generates, with the mutant that it must find.
              Each consistency check has a mutant aimed at it; the instruction and CSR
              checks share some.
+GAPS         errors that no check finds, each with the checks that come closest to it.
 NOT_REACHED  assertions of riscv-formal that cannot be reached on this core, with
              the reason. The list is exact: one that is reached is an error too.
 CUTS         values of the core that are free in the proof of a check, because the
@@ -91,6 +92,13 @@ MUTANTS = {
     "minstret_counts_down": Mutant(
         CSR, "state_q.minstret + 64'(i_retire)", "state_q.minstret - 64'(i_retire)"
     ),
+    # The counter keeps counting and the write is lost.
+    "mcycle_write_ignored": Mutant(
+        CSR, "state_d.mcycle = {state_q.mcycle[63:32], o_csr_wdata};", ";"
+    ),
+    "minstret_write_ignored": Mutant(
+        CSR, "state_d.minstret = {state_q.minstret[63:32], o_csr_wdata};", ";"
+    ),
     # The upcnt checks assume a small counter, so counting down from 0 is not an error to them.
     "mcycle_stands_still": Mutant(CSR, "state_q.mcycle + 64'd1", "state_q.mcycle"),
     "minstret_stands_still": Mutant(CSR, "state_q.minstret + 64'(i_retire)", "state_q.minstret"),
@@ -148,6 +156,18 @@ CHECKS |= {
 UNIMPLEMENTED = "001 100 200 302 3a0 3b0 5c0 7b0 7c0 800 b01 c00 c80 fc0".split()
 READ_ONLY = "f11 f12 f13 f14 f15".split()
 CHECKS |= {f"csr_ill_{a}_ch0": "every_csr_access_legal" for a in [*UNIMPLEMENTED, *READ_ONLY]}
+
+
+# A write to a counter is lost and the counter keeps counting. No check of riscv-formal
+# compares a counter with the value that was written: csrw looks at the value that the
+# port reports for the instruction, csrc_inc also accepts a value that is not below the
+# earlier read, and csrc_upcnt assumes that there is no write. Simulation covers it (CNT-1,
+# CNT-2).
+GAPS = [
+    (f"{check}_{counter}_ch0", f"{counter}_write_ignored")
+    for counter in ("mcycle", "minstret")
+    for check in ("csrw", "csrc_inc", "csrc_upcnt")
+]
 
 
 def _insn(names: list[str], *lines: int) -> dict[str, list[str]]:

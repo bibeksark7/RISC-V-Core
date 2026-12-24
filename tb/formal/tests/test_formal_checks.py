@@ -1,13 +1,14 @@
 """scripts/formal_checks.py reports every way in which a formal check can be worthless.
 
 The first tests use a stub in place of SymbiYosys. The others run the real tools
-on configurations with a mistake: a depth that is too small, and a wrapper that
-assumes too much.
+on configurations with a mistake: a depth that is too small, a wrapper that
+assumes too much, and riscv-formal's own csrc_inc check without the patch.
 """
 
 import fcntl
 import os
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -164,7 +165,58 @@ def test_a_check_that_fails_on_the_correct_core_has_not_found_its_mutant(
     monkeypatch.setattr(fc, "run_mutant", lambda *_: failed)
     monkeypatch.setattr(sys, "argv", ["formal_checks.py", "reg_ch0"])
     assert fc.main() == 1
-    assert "BAD(no proof)" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "BAD(no proof)" in out
+    row = next(line for line in out.splitlines() if line.startswith("reg_ch0"))
+    assert row.split()[2:6] == ["BAD(FAIL)", "0", "1/1", "0"]
+
+
+@pytest.mark.parametrize(
+    ("result", "text", "code"),
+    [
+        (fc.Result(True, "PASS"), "not-found", 0),
+        (fc.Result(False, "FAIL"), "BAD(FAIL)", 1),
+        (fc.Result(False, "TIMEOUT"), "BAD(TIMEOUT)", 1),
+    ],
+)
+def test_a_gap_must_still_be_one(tmp_path, monkeypatch, capsys, result, text, code):
+    good = fc.Result(True, "PASS")
+    monkeypatch.setattr(fc, "BUILD", tmp_path)
+    monkeypatch.setattr(fc, "GAPS", [("reg_ch0", "mcycle_write_ignored")])
+    monkeypatch.setattr(
+        fc, "run_proof", lambda _, d: result if "on_mcycle_write_ignored" in str(d) else good
+    )
+    monkeypatch.setattr(fc, "run_reach", lambda *_: fc.Result(True, "1/1"))
+    monkeypatch.setattr(fc, "run_mutant", lambda *_: fc.Result(True, "a.sv:42"))
+    monkeypatch.setattr(sys, "argv", ["formal_checks.py", "reg_ch0"])
+    assert fc.main() == code
+    row = next(r for r in capsys.readouterr().out.splitlines() if r.startswith("gap "))
+    assert row.split() == ["gap", "reg_ch0", "1/12", text, "0", "mcycle_write_ignored"]
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("csr_written = 0;", "csr_written = 1;"),  # the line to change is another one
+        (" \t\t\tend else begin\n", " \t\t\tend else if (1) begin\n"),  # its surroundings are
+    ],
+)
+def test_a_patch_that_does_not_fit_ends_the_run(tmp_path, monkeypatch, old, new):
+    monkeypatch.setattr(fc, "BUILD", tmp_path / "build")
+    (patch,) = fc.PATCHES.glob("*.patch")
+    text = patch.read_text()
+    assert old in text
+    (tmp_path / patch.name).write_text(text.replace(old, new))
+    with pytest.raises(SystemExit, match=f"{patch.name} does not apply"):
+        fc.make_base("core", CONFIG, ROOT / "rtl", patches=tmp_path)
+
+
+def test_a_fault_that_riscv_formal_has_corrected_ends_the_run(tmp_path):
+    """The patch is then no longer needed, and must not be skipped in silence."""
+    shutil.copytree(fc.RISCV_FORMAL / "checks", tmp_path / "checks")
+    fc.apply_patches(tmp_path, fc.PATCHES)
+    with pytest.raises(SystemExit, match="does not apply"):
+        fc.apply_patches(tmp_path, fc.PATCHES)
 
 
 # -------------------------------------------------------------------- report
@@ -177,6 +229,7 @@ def good_report() -> tuple[str, list[str], dict[str, str]]:
         + ("wrapper.imem_two_seen, wrapper.x" if c == "cover" else "rvfi_reg_check.sv:42")
         for c, m in fc.CHECKS.items()
     ]
+    rows += [f"gap {c}  14  not-found  9  {m}" for c, m in fc.GAPS]
     return "\n".join(["# rtl tree: abc", "check  depth", *rows, "# end"]), ["rtl tree: abc"], depths
 
 
@@ -211,12 +264,29 @@ def test_a_good_report_is_accepted():
             "no_forwarding_mem_rs1  9  BAD(PASS)",
             "reg_ch0: mutant no_forwarding_mem_rs1: BAD(PASS)",
         ),
+        (
+            "gap csrc_inc_mcycle_ch0  14  not-found",
+            "gap csrc_inc_mcycle_ch0  14  BAD(FAIL)",
+            "gap csrc_inc_mcycle_ch0 mcycle_write_ignored: depth 14, BAD(FAIL)",
+        ),
+        (
+            "gap csrc_inc_mcycle_ch0  14",
+            "gap csrc_inc_mcycle_ch0  5",
+            "gap csrc_inc_mcycle_ch0 mcycle_write_ignored: depth 5, not-found",
+        ),
     ],
 )
 def test_a_bad_report_is_rejected(old, new, message):
     report, versions, depths = good_report()
     assert report.count(old) == 1
     assert message in fc.report_errors(report.replace(old, new), versions, depths)
+
+
+def test_a_missing_gap_is_rejected():
+    report, versions, depths = good_report()
+    row = "gap csrw_mcycle_ch0  14  not-found  9  mcycle_write_ignored\n"
+    assert report.count(row) == 1
+    assert "gaps in the report" in fc.report_errors(report.replace(row, ""), versions, depths)[0]
 
 
 # ----------------------------------------------------------------- real runs
@@ -252,6 +322,18 @@ def test_a_shallow_instruction_check_is_an_error(tmp_path, monkeypatch):
     folder = fc.make_base("shallow", config_with(tmp_path, "insn", "4"), ROOT / "rtl")
     assert not fc.run_proof("insn_add_ch0", folder).ok
     assert not fc.run_reach("insn_add_ch0", folder).ok
+
+
+@pytest.mark.parametrize("check", ["csrc_inc_mcycle_ch0", "csrc_inc_minstret_ch0"])
+def test_only_the_patch_makes_csrc_inc_pass_on_the_correct_core(tmp_path, monkeypatch, check):
+    """riscv-formal's own check forgets a write after one cycle and rejects a correct run."""
+    monkeypatch.setattr(fc, "BUILD", tmp_path)
+    (tmp_path / "none").mkdir()
+    original = fc.make_base("original", CONFIG, ROOT / "rtl", patches=tmp_path / "none")
+    r = fc.run_proof(check, original)
+    assert (r.text, fc.failed_assertion(r.log)) == ("FAIL", "rvfi_csrc_inc_check.sv:76")
+    patched = fc.make_base("patched", CONFIG, ROOT / "rtl")
+    assert fc.run_proof(check, patched).text == "PASS"
 
 
 @pytest.mark.parametrize(
