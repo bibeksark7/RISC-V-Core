@@ -25,3 +25,20 @@ PROJECT_VENV="${PROJECT_VENV:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P
 # it checks this file on its own.
 # shellcheck disable=SC2034
 ACT4_VENV="$TOOLS_DIR/act4-venv"
+
+# act4_offline: environment for Bundler and the ACT4 framework. The gems and the
+# programs of the udb gem come from the folders that setup_act4_gems.sh fills,
+# the lock file cannot change, and no download is possible: udb would otherwise
+# replace a missing program with one that nobody has checked.
+act4_offline() {
+    export XDG_CACHE_HOME="$TOOLS_DIR/act4-cache"
+    export BUNDLE_GEMFILE="$TOOLS_DIR/src/riscv-arch-test/framework/src/act/data/Gemfile"
+    export BUNDLE_APP_CONFIG="$TOOLS_DIR/act4-cache/bundle"
+    export BUNDLE_USER_HOME="$TOOLS_DIR/act4-cache/bundle"
+    export BUNDLE_CACHE_PATH="$TOOLS_DIR/act4-cache/gems"
+    export BUNDLE_PATH="$TOOLS_DIR/act4-gems"
+    export BUNDLE_FROZEN=true
+    export http_proxy="http://127.0.0.1:9" https_proxy="http://127.0.0.1:9"
+    export HTTP_PROXY="$http_proxy" HTTPS_PROXY="$https_proxy"
+    unset no_proxy NO_PROXY
+}

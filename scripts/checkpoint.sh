@@ -14,6 +14,8 @@ ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 source "$SCRIPT_DIR/tool_env.sh"
 # shellcheck source-path=SCRIPTDIR source=git_failure_tests.sh
 source "$SCRIPT_DIR/git_failure_tests.sh"
+# shellcheck source-path=SCRIPTDIR source=act4_gems_tests.sh
+source "$SCRIPT_DIR/act4_gems_tests.sh"
 cd "$ROOT" || exit 2
 
 failures=0
@@ -68,7 +70,8 @@ missing_tools_reported() {
     fi
     for label in "spike" "spike source commit" "sail_riscv_sim" \
         "sail_riscv_sim sha256" "oss-cad-suite release" \
-        "riscv-arch-test checked-out commit" "act4 python" "act4 packages"; do
+        "riscv-arch-test checked-out commit" "act4 gems" "udb libz3.so sha256" \
+        "act4 python" "act4 packages"; do
         if ! grep -qxF "$label: MISSING" <<<"$out"; then
             echo "not reported as MISSING: $label"
             grep -F "$label:" <<<"$out"
@@ -340,6 +343,8 @@ phase1() {
     check "lockstep checker catches injected mismatches" lockstep_checker_tested
     check "riscv-tests give the listed results on Spike alone" riscv_tests_report_current
     check "Yosys installer rejects a wrong checksum" yosys_checksum_checked
+    check "ACT4 gem setup rejects a wrong checksum" act4_checksum_checked
+    check "ACT4 gems never download a program themselves" act4_gems_offline
     check "RTL passes lint and synthesis checks" rtl_checks
     check "unit tests pass" unit_tests
 }

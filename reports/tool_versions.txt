@@ -19,6 +19,7 @@ verilator source commit: bbb60a403932a9f695cb6ff001ceb73de6ad9234
 verilator source tree: clean
 yosys: Yosys 0.70+286 (git sha1 63eecf3dd, Release, Clang /usr/bin/clang++ 21.1.8)
 sby: SBY v0.70-9-g79fc9ed
+boolector: 3.2.4
 iverilog: Icarus Verilog version 12.0 (stable) ()
 
 ## Compliance (ACT4)
@@ -26,6 +27,11 @@ riscv-arch-test pinned commit: 839fb90cfabd1fca46833a3bc0c80f961988593d
 riscv-arch-test checked-out commit: 839fb90cfabd1fca46833a3bc0c80f961988593d
 ruby: ruby 3.3.8 (2025-04-09 revision b200bad6cd) [x86_64-linux-gnu]
 bundler: 4.1.0
+act4 gems: 74 as in Gemfile.lock
+udb libz3.so sha256: af5dc9bf8b58fd9d4f870356759c2a8681fa2791ad3896a90367401988027c53
+udb espresso sha256: 26add5bb65251efd6c7a06e7b24aee03a78b73d0241f59241614067d70ec04a5
+udb eqntott sha256: 27ae742d4899f30f208029be9f002218bffecea5392f457eda0c9a9871af3c84
+udb must sha256: 48d7acabc49b73e9250412b1ce2e5b660fb136e43829a6d0729014fc3effcc1b
 act4 python: Python 3.14.4
 act4 packages:
   -e git+https://github.com/riscv-non-isa/riscv-arch-test.git@839fb90cfabd1fca46833a3bc0c80f961988593d#egg=act&subdirectory=framework
