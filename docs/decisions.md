@@ -906,3 +906,120 @@ refuses to write a report when `rtl/` has uncommitted changes or git fails.
 
 **Reason.** The same seeds give the same delays and packets, so any difference means that the core, a
 program or the harness changed. The hash of `rtl/` alone does not change when only documents do.
+
+---
+
+## D-049: The programs that the ACT4 gems use are pinned, and the gems install offline
+
+**Decision.** `scripts/setup_act4_gems.sh` downloads the 74 gems of the framework's lock file and the
+four programs that the `udb` gem runs (z3, espresso, eqntott and must), and checks each against a
+sha256: that of the lock file for the gems, values in the script for the programs. Bundler then
+installs from these files in frozen mode with every connection blocked. The ACT4 runs use the same
+environment.
+
+**Alternatives.** Letting the gem's installer download the programs; keeping a copy of them in the
+repository; building them from source.
+
+**Reason.** The installer compares a program only with a checksum file of the same release, which can
+be changed together with the program. When the gem misses espresso, eqntott or must at run time, it
+downloads it without any check. With the connections blocked, a missing program is an error in both
+cases. The checkpoint shows this for each of the four.
+
+---
+
+## D-050: Every formal check has a depth guard
+
+**Decision.** `scripts/formal_checks.py` runs each riscv-formal check a second time with its assertions
+turned into cover statements (Yosys `chformal -coverenable`). Each must be reached at the depth of the
+check, after the slow memory paths listed in spec section 12.1. Assertions that this core cannot reach
+are listed with a reason in `tb/formal/check_list.py`, and the list must be exact. The depths come from
+these traces.
+
+**Alternatives.** SymbiYosys's own check that the assumptions can be met; one depth chosen by hand for
+all checks; relying on the mutants.
+
+**Reason.** SymbiYosys finds a small depth only where a check assumes its trigger, as the instruction
+checks do. The register check asserts only if the register was written before: at depth 5 it passes on
+a core whose forwarding from MEM is removed, because no second instruction has retired yet. The guard
+reports both of its assertions as not reached. A mutant alone would not show the same: it proves that
+one error is found, not that every assertion was tested. The slow paths are required because an
+assertion reached only with an ideal memory says nothing about stalls and dropped responses.
+
+---
+
+## D-051: The proofs use the real register file and the region table of the specification
+
+**Decision.** riscv-formal gets the regions of spec section 2 through `RISCV_FORMAL_PMA_MAP`, in a module
+written from the specification. A misaligned data access is not allowed at any address there. The
+register file is not replaced by a black box.
+
+**Alternatives.** Restricting the solver to addresses in RAM; `RISCV_FORMAL_ALIGNED_MEM`; replacing the
+register file for the instruction checks.
+
+**Reason.** Restricting the addresses would leave out the access faults. riscv-formal's option for aligned
+memory makes its models work on whole words, while the core reports the bytes that an instruction
+accesses; without it they expect a misaligned access to succeed. A separate table keeps the proof independent
+of the parameters of the core. With the register file in the proof the register check, the slowest one,
+takes about a minute.
+
+---
+
+## D-052: Formal mutants that report a wrong order
+
+**Decision.** The mutants for `pc_bwd`, `causal` and `causal_mem` change `rvfi_order` and not the core.
+The other consistency checks have a mutant of the core itself.
+
+**Alternatives.** One mutant for several consistency checks; no mutant for these three.
+
+**Reason.** The three checks look for an instruction that retired before one it depends on. A core that
+retires one instruction at a time, in order, cannot do that, so on this core the checks only guard
+the order numbers. They become real checks of the pipeline on the out-of-order core, and must be seen to
+work before.
+
+---
+
+## D-053: No riscv-dv
+
+**Decision.** Random programs come from the in-house generator only. riscv-dv and PyVSC are not added.
+
+**Alternatives.** riscv-dv's Python generator with Python 3.14, or in an environment of its own with
+Python 3.12.
+
+**Reason.** riscv-dv pins versions of PyBoolector and pandas that have no package for Python 3.14, and its
+own tests run on 3.12. Apart from an import fix, its Python generator has not changed since January 2023.
+The loss is a second, independent generator. riscv-tests, the compliance suite and riscv-formal are the
+independent sources instead, and the in-house generator is written from the ISA manual, not from the
+RTL or the Python models of the unit tests.
+
+---
+
+## D-054: The `csrc_inc` checks stay in the report as failing
+
+**Decision.** riscv-formal's `csrc_inc` check fails for `mcycle` and `minstret` on this core and is run and
+reported unchanged. Whether it is corrected, replaced or dropped is open.
+
+**Alternatives.** Correcting the check in the copy that is run; a check of our own; removing it from the
+configuration, because `csrc_upcnt` covers traces without writes.
+
+**Reason.** The counterexample is a correct run. One instruction reads 9 from `mcycle` and writes 2, and
+the next one, four cycles later, reads 5. The check allows a smaller value if the earlier instruction also
+wrote the counter, but it clears its record of the write in every cycle, so it only knows of a
+write in the cycle just before the read. This core always needs more cycles between two CSR
+instructions. A check is not changed only because it fails, so the open point stays visible.
+
+---
+
+## D-055: Free values in the proofs
+
+**Decision.** The proofs replace values that a check does not depend on by free ones with Yosys
+`cutpoint`, as listed in `tb/formal/check_list.py`. All proofs use the Boolector solver.
+
+**Alternatives.** The complete core in every proof; the model checkers of ABC, BtorMC and rIC3, and the
+solvers Bitwuzla and Yices; smaller depths.
+
+**Reason.** The time of the register check grows about 2.5 times with every cycle of depth. On the
+complete core at depth 15 it did not finish in 150 seconds with Boolector, ABC or BtorMC. With free
+results of the ALU, the loads and the CSR reads it takes about a minute at the depth that the guard
+requires. A free value can only add behavior, so it can make a check fail on a correct core but cannot
+make it pass on a wrong one. The first was seen once: with a free `mepc` the PC could be misaligned, and the branch check failed. A
+free value of fetched instructions made the register check slower, so the fetch unit stays.

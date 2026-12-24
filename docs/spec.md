@@ -880,8 +880,9 @@ input sequences up to the configured depth.
 | `isa` | `rv32im` |
 | `nret` | 1 (in-order, OoO Phase 5), 2 (OoO Phase 6 on) |
 | `RISCV_FORMAL_ALTOPS` | set: multiply/divide replaced by riscv-formal's alternative operations |
-| `RISCV_FORMAL_BLACKBOX_REGS` | set for `insn` checks |
-| memory | unconstrained `imem`/`dmem` responses within the protocol of section 3.3, with fairness assumptions for liveness checks |
+| `RISCV_FORMAL_PMA_MAP` | the region table of section 2, written separately for the proofs (`tb/formal/pma_map.sv`): an instruction fetched from outside RAM, and a load or store outside RAM, must trap. A misaligned data access counts as not allowed at any address, because the core traps on it (section 1.1) while riscv-formal's instruction models would let it succeed |
+| register file | the real one; it is not replaced by a black box |
+| memory | unconstrained `imem`/`dmem` responses within the protocol of section 3.3, without bus errors. For `liveness` and `hang` only: a request waits at most one cycle for `ready`, and a response at most one cycle longer than the earliest possible one |
 | checks | `insn` (every instruction), `reg`, `pc_fwd`, `pc_bwd`, `unique`, `causal`, `causal_mem`, `ill`, `liveness`, `hang`, `cover`, and the CSR checks below |
 | CSR list | given explicitly in the `[csrs]` section of the checks configuration: the CSRs on the RVFI port (section 10.1). riscv-formal's `csr_spec` default set is not used, because it expects RVFI CSR fields for every `mhpmcounter`, `mhpmevent` and identification CSR, which the CSR sweep (verification plan CSR-1) covers in co-simulation instead |
 | `csrw` | every listed CSR: the RVFI CSR fields agree with the instruction's effect |
@@ -897,9 +898,29 @@ never see a carry. The high halves and the carry between halves are covered by `
 and W3 in section 10.2), by co-simulation (rule S1 and the `minstret` comparison) and by the
 self-checking counter programs (verification plan CNT-1, CNT-2).
 
-Depth targets are set per core in Phase 3 (in-order) and Phase 5 (out-of-order) from the cover
-traces: each check's depth must reach at least the latency of the longest path from fetch to
-retirement, plus margin. The chosen depths and solver run times go in the formal report.
+**Depths** are set per core, in Phase 3 (in-order) and Phase 5 (out-of-order), from cover traces.
+Most assertions of riscv-formal hold under a condition, for example "if the register was written
+before". If the depth is too small for the condition to come true, the check passes without having
+tested anything, and SymbiYosys does not report it. Every check therefore has a depth guard, which
+runs with it:
+- Every assertion of the check becomes a cover statement and must be reached at the depth of the
+  check. An assertion that this core can never reach is listed with the reason, and the list must be
+  exact.
+- The trace that reaches it must have gone through the slow memory paths first: a request that
+  waits, a late response and two requests in flight on each port, a fetch response that is dropped
+  after a redirect, and an instruction that uses the result of the load just before it. For
+  `liveness` and `unique` they come before the trigger cycle, for `hang` before the check starts.
+
+**Free values.** To keep the proofs short, values that a check does not depend on lose their driver
+and can take any value in any cycle, for example the ALU result in the register check
+(`CUTS` in `tb/formal/check_list.py`). The core can then do everything that the real one does and
+more, so what is proved holds for the real core. The depth guard always runs on the unchanged core.
+
+**Every check can fail.** Each check also runs at the same depth on a core with one error, and must
+fail in one of its own assertions. The consistency checks have an error aimed at each of them.
+
+The report (`reports/formal_inorder.txt`) gives the depth, results, times and errors found, and names
+the tree of the RTL.
 
 ### 12.2 Reduced out-of-order configuration
 
@@ -936,8 +957,7 @@ reduced sizes:
 
 | Item | Decided in |
 |---|---|
-| riscv-formal depths per check | Phases 3 and 5 |
-| riscv-formal reading the core with the slang reader and its own files with the built-in reader (decision D-039). Only a small proof was tried so far; the real flow is tried first in Phase 3, before the checks are configured | Phase 3 |
+| riscv-formal depths per check, out-of-order core | Phase 5 |
 | Vivado accepting the packed-array PMA parameters (section 3.1, decision D-033). Tried as soon as Vivado is installed; if it rejects them, the parameter types change | Phase 4 |
 | M2 performance counter events | Phase 5 |
 | Predictor placement and timing | Phase 8 |

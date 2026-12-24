@@ -32,7 +32,7 @@ Status values: **planned**, **in progress**, **done**, **gap** (documented, with
 | ISA tests | riscv-tests (`rv32ui`, `rv32um`, and the machine-mode `rv32mi` tests; M4: `rv32ua`, `rv32si`, and the `rv32mi` tests that need M4 features) in co-simulation | fast CI |
 | Compliance | riscv-arch-test through ACT4, Sail 0.16 reference | nightly |
 | Co-simulation | Verilator harness + Spike, every packet compared | fast CI (short), nightly (long) |
-| Random programs | in-house generator; riscv-dv pygen (Phase 3; it needs the PyVSC package as an added dependency) | nightly seed sweeps |
+| Random programs | in-house generator, written from the ISA manual | nightly seed sweeps |
 | Formal | riscv-formal (core), SymbiYosys (block invariants) | nightly |
 | Assertions | SVA bound to blocks, run in Verilator | every simulation |
 | Coverage | functional coverage in the harness, Verilator line and toggle coverage | nightly |
@@ -201,17 +201,17 @@ pointers, handshakes) are added with each block and listed in its unit-test row.
 
 | ID | Feature | Method | Pass criterion | Phase | Status |
 |---|---|---|---|---|---|
-| FORM-1 | riscv-formal, in-order | checks and CSR checks in spec 12.1 | all pass at the recorded depths | 3 | planned |
+| FORM-1 | riscv-formal, in-order | checks and CSR checks in spec 12.1 | all pass at the recorded depths; every assertion is reached at that depth after the slow memory paths, or listed as unreachable with the reason | 3 | in progress: all checks pass except `csrc_inc` for `mcycle` and `minstret` (`tb/formal`, `reports/formal_inorder.txt`). Its counterexample is a correct run: riscv-formal's check forgets after one cycle that the counter was written (decision D-054) |
 | FORM-2 | riscv-formal, out-of-order | reduced configuration (spec 12.2), NRET 1 then 2; cover properties for ROB full, ROB wrap-around, each issue queue full, load and store queue full, free list empty, all checkpoints in use | all checks pass at the recorded depths; every cover property is reached within that depth | 5, 6, 7 | planned |
 | FORM-3 | Block invariants | SBY properties in spec 12.3, default and reduced sizes | proved (k-induction) or bounded with depth recorded | 5, 7 | planned |
-| FORM-4 | Proofs can fail | each formal check run once against a mutant that breaks it | the check fails | 3, 5 | planned |
+| FORM-4 | Proofs can fail | each formal check run against a mutant that breaks it, with one aimed at each consistency check; a depth that is too small, a timeout, a missing result and a wrapper that assumes too much | the check, the depth guard or the runner fails | 3, 5 | in progress: in-order core done (`tb/formal/check_list.py`, `tb/formal/tests`) |
 
 ### 3.10 Random programs and compliance
 
 | ID | Feature | Method | Pass criterion | Phase | Status |
 |---|---|---|---|---|---|
 | RAND-1 | In-house generator | profiles: hazard-heavy, branch-heavy, memory-aliasing, trap-heavy, CSR; nightly seed sweeps of millions of instructions | at least 10 million instructions per core version match Spike across logged seeds | 3 (in-order), 5-7 | planned |
-| RAND-2 | riscv-dv pygen | default instruction streams (needs the PyVSC package, decided in Phase 3 with a decision record) | same as RAND-1 | 3 | planned |
+| RAND-2 | riscv-dv pygen | default instruction streams | same as RAND-1 | 3 | gap: not used, because it pins packages that do not exist for Python 3.14 and is hardly maintained (decision D-053). There is no second generator; riscv-tests, ACT4 and riscv-formal are the independent sources |
 | RAND-3 | Replay | rerun a failing seed | identical failure | 3 | planned |
 | COMP-1 | ACT4 compliance | the `I`, `M`, `Zicsr` and `Zifencei` suites and the machine-mode tests, on every feature that ISA-1 to ISA-4 test with riscv-tests | all pass | 3 | planned |
 
@@ -256,6 +256,11 @@ of the bins below unless a bin is shown to be unreachable, which is recorded wit
 
 Verilator line and toggle coverage is reported per block. Uncovered lines are reviewed, then
 either covered by a new test or explained in the report.
+
+| ID | Goal | Method | Pass criterion | Phase | Status |
+|---|---|---|---|---|---|
+| COV-1 | Functional coverage | the bins above, collected over the directed, random and compliance programs | every bin that applies to the core is hit, or is listed as unreachable with the reason; the check fails when a bin is empty | 3 (in-order groups), 5-7, 9 | planned |
+| COV-2 | Code coverage | Verilator line and toggle coverage over the same programs and the unit tests | every line is covered or explained in the report; toggle coverage is reported without a goal | 3, 5-7, 9 | planned |
 
 ## 5. Reporting
 
