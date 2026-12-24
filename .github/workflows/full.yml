@@ -48,10 +48,16 @@ jobs:
     if: needs.needed.outputs.run == 'true'
     uses: ./.github/workflows/checks.yml
 
+  # Two machines, each with every second check. The number of shares comes from the
+  # matrix, so together they always run every check.
   formal:
-    name: riscv-formal
+    name: riscv-formal, share ${{ matrix.share }} of ${{ strategy.job-total }}
     needs: needed
     if: needs.needed.outputs.run == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2]
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
@@ -90,8 +96,10 @@ jobs:
           scripts/fetch_yosys.sh
           echo "$TOOLS_DIR/oss-cad-suite/bin" >> "$GITHUB_PATH"
 
+      # Once is enough; the second share is the shorter one.
       - name: Tests of the formal runner
+        if: matrix.share == 2
         run: python -m pytest -q -p no:cacheprovider tb/formal/tests
 
-      - name: Every formal check, its depth guard and its mutant
-        run: python scripts/formal_checks.py --jobs 2
+      - name: The formal checks of this share, with depth guards and mutants
+        run: python scripts/formal_checks.py --jobs 2 --share ${{ matrix.share }}/${{ strategy.job-total }}

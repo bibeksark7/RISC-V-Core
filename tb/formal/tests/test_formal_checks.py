@@ -223,6 +223,46 @@ def test_a_further_mutant_must_be_found(tmp_path, monkeypatch, capsys, proof, mu
     ]
 
 
+def test_the_shares_together_run_every_check_and_mutant_once(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(fc, "BUILD", tmp_path)
+    monkeypatch.setattr(fc, "run_proof", lambda *_: fc.Result(True, "PASS"))
+    monkeypatch.setattr(fc, "run_reach", lambda *_: fc.Result(True, "1/1"))
+    monkeypatch.setattr(fc, "run_mutant", lambda *_: fc.Result(True, "a.sv:42"))
+    seen, further = [], []
+    for part in ("1/2", "2/2"):
+        monkeypatch.setattr(sys, "argv", ["formal_checks.py", "--share", part])
+        assert fc.main() == 0
+        rows = [
+            r.split()
+            for r in capsys.readouterr().out.splitlines()
+            if not r.startswith(("#", "check "))
+        ]
+        checks = [r[0] for r in rows if r[0] != "also"]
+        assert len(checks) == len(fc.CHECKS) / 2
+        seen += checks
+        further += [(r[1], r[5]) for r in rows if r[0] == "also"]
+    assert sorted(seen) == sorted(fc.CHECKS)
+    assert sorted(further) == sorted(fc.ALSO_FINDS)
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["--share", "0/2"],
+        ["--share", "3/2"],
+        ["--share", "2"],
+        ["--share", "2/2", "reg_ch0"],
+        ["--share", "1/2", "--report"],
+    ],
+)
+def test_a_wrong_share_is_refused(tmp_path, monkeypatch, arguments):
+    monkeypatch.setattr(fc, "BUILD", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["formal_checks.py", *arguments])
+    with pytest.raises(SystemExit) as stop:
+        fc.main()
+    assert stop.value.code == 2
+
+
 @pytest.mark.parametrize(
     ("old", "new"),
     [

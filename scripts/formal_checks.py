@@ -31,11 +31,12 @@ and a listed check that does not exist are all failures. Prints one line per
 check and the totals, and exits 1 if anything is wrong. The times are wall clock
 seconds. With --report the first lines name the git tree of rtl/, the other sources
 and the tools; the sources must have no changes that are not committed.
---check-report compares these lines of a report with the present state and requires a
+--share K/N runs every Nth check, starting with the Kth, so that N machines can divide the
+work. --check-report compares these lines of a report with the present state and requires a
 good row for every check.
 
 Usage (after `source scripts/tool_env.sh`):
-    python scripts/formal_checks.py [--jobs N] [--parts PART ...] [CHECK ...]
+    python scripts/formal_checks.py [--jobs N] [--parts PART ...] [--share K/N] [CHECK ...]
     python scripts/formal_checks.py --report > reports/formal_inorder.txt
     python scripts/formal_checks.py --check-report reports/formal_inorder.txt
 """
@@ -345,11 +346,20 @@ def depth_text(sby: str) -> str:
     return "/".join(str(at[k]) for k in ("reset", "trig", "check") if k in at)
 
 
+def share(text: str) -> tuple[int, int]:
+    """K/N with 1 <= K <= N."""
+    found = re.fullmatch(r"(\d+)/(\d+)", text)
+    if not found or not 1 <= int(found[1]) <= int(found[2]):
+        raise argparse.ArgumentTypeError(f"{text!r} is not K/N with K from 1 to N")
+    return int(found[1]), int(found[2])
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("checks", nargs="*", help="names or patterns; default: every check")
     ap.add_argument("--jobs", type=int, default=int(os.environ.get("JOBS", "2")))
     ap.add_argument("--parts", nargs="+", choices=PARTS, default=list(PARTS))
+    ap.add_argument("--share", type=share, default=(1, 1), metavar="K/N")
     ap.add_argument("--config", type=Path, default=FORMAL / "checks.cfg")
     ap.add_argument("--rtl", type=Path, default=ROOT / "rtl", help="RTL of the proofs")
     ap.add_argument("--report", action="store_true")
@@ -357,6 +367,8 @@ def main() -> int:
     args = ap.parse_args()
     if args.report and (args.checks or len(args.parts) < len(PARTS) or args.rtl != ROOT / "rtl"):
         ap.error("--report needs every check and every part on rtl/")
+    if args.report and args.share != (1, 1):
+        ap.error("--report needs every check, not a share")
     if args.report and args.config != FORMAL / "checks.cfg":
         ap.error("--report needs the committed configuration")
     sources = versions() if args.report or args.check_report else []
@@ -383,6 +395,10 @@ def main() -> int:
     chosen = [c for c in CHECKS if any(fnmatch.fnmatch(c, p) for p in args.checks or ["*"])]
     if not chosen:
         ap.error("no check has such a name")
+    first, step = args.share
+    chosen = chosen[first - 1 :: step]
+    if not chosen:
+        ap.error("this share has no checks")
 
     mutant_folders = {}
     more = [
