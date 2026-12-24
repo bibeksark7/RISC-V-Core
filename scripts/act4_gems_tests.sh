@@ -31,13 +31,17 @@ act4_udb_install() (
     return "$status"
 )
 
-# act4_udb_runs <folder> <program name>: ask the installed gem for a program, as it
-# does when it needs one.
+# act4_udb_runs <folder> <program name>: make the installed gem load z3, or ask it for
+# one of the other programs, as it does when it needs one.
 act4_udb_runs() (
     act4_offline
     # shellcheck disable=SC2016 # Ruby expands these
-    XDG_CACHE_HOME="$1" bundle exec ruby -e 'require "sorbet-runtime"; require "udb/dep_paths"
-        name = ARGV[0]; puts Udb::DepDownloader.binary(name, Udb.const_get("#{name.upcase}_VERSION"))' "$2"
+    XDG_CACHE_HOME="$1" bundle exec ruby -e 'require "sorbet-runtime"; name = ARGV[0]
+        if name == "libz3.so"
+            require "udb/z3_loader"; Udb::Z3Loader.ensure_z3_loaded; exit
+        end
+        require "udb/dep_paths"
+        puts Udb::DepDownloader.binary(name, Udb.const_get("#{name.upcase}_VERSION"))' "$2"
 )
 
 # act4_gems_offline: with the four programs in place the installer succeeds and
@@ -63,12 +67,12 @@ act4_gems_offline() {
         echo "installer without $p: exit status $status, $(grep -o 'Failed to open TCP connection to 127.0.0.1:9' <<<"$out" | head -n 1)"
         [[ "$status" -ne 0 && ! -e "$dir/$count/udb/$p" ]] || rc=1
         grep -q 'Failed to open TCP connection to 127.0.0.1:9' <<<"$out" || rc=1
-        [[ "$p" == z3/* ]] && continue # a library, loaded without a download
         status=0
         out="$(act4_udb_runs "$dir/$count" "$(basename "$p")" 2>&1)" || status=$?
         echo "gem at run time without $p: exit status $status"
         [[ "$status" -ne 0 && ! -e "$dir/$count/udb/$p" ]] || rc=1
-        grep -q 'download failed' <<<"$out" || rc=1
+        # z3 is a library, which the gem only looks for in the folder.
+        grep -Eq "download failed|Could not open library '$dir/$count/udb/$p'" <<<"$out" || rc=1
         act4_udb_runs "$dir/all" "$(basename "$p")" >/dev/null || rc=1
     done < <(act4_programs)
     rm -r "$dir"
