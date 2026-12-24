@@ -1,7 +1,8 @@
 # The checks of every push, used by both the ci and the full workflow, so that
 # full always runs everything ci runs. It has no triggers or concurrency group
 # of its own: a group here would make the two workflows cancel each other.
-# Grows phase by phase: RTL lint, unit tests, ISA tests, short co-simulation.
+# Grows phase by phase: RTL lint, unit tests, ISA tests, short co-simulation, a
+# sample of the formal checks.
 name: checks
 
 on:
@@ -103,7 +104,7 @@ jobs:
       - name: Build Spike (pinned commit)
         run: scripts/build_spike.sh
 
-      - name: Install Yosys (pinned release)
+      - name: Install Yosys and SymbiYosys (pinned release)
         run: scripts/fetch_yosys.sh
 
       - name: Tool versions
@@ -120,6 +121,10 @@ jobs:
 
       - name: Unit tests
         run: scripts/unit_tests.sh
+
+      # All formal checks run in the full workflow.
+      - name: Formal checks, a sample
+        run: python scripts/formal_checks.py cover pc_fwd_ch0 ill_ch0 insn_add_ch0
 
       - name: riscv-tests on Spike alone
         run: |
