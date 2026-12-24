@@ -5,10 +5,16 @@ counter. It clears csr_written in every cycle, so it only knows of a write
 in the cycle just before the check. Clear it when the next read replaces the
 shadow values instead.
 
+After a write the next read must also not be below the written value. Without
+this second assertion a counter that ignores the write is not found.
+
 --- a/checks/rvfi_csrc_inc_check.sv
 +++ b/checks/rvfi_csrc_inc_check.sv
-@@ -76,8 +76,8 @@
+@@ -74,10 +74,11 @@
+ 				assume(csr_read_shadowed);
+ 				if (csr_read_shadowed && csr_read_valid && csr_insn_under_test) begin
  					assert(csr_insn_rdata >= rdata_shadow || (csr_written && csr_insn_rdata >= wdata_shadow));
++					if (csr_written) assert(csr_insn_rdata >= wdata_shadow);
  				end
  			end else begin
 -				csr_written = 0;

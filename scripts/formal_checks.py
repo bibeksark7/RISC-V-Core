@@ -21,7 +21,8 @@ the run.
 The cover check of the wrapper has only cover statements: its proof is that all are
 reached, and its mutant that one is not.
 
-GAPS lists mutants that no check finds. The checks closest to such an error run on it and
+ALSO_FINDS lists further mutants, which a check has to find in the same way. GAPS lists
+mutants that no check finds. The checks closest to such an error run on it and
 are reported as "not-found"; one that does find it is an error, because the list is
 then out of date.
 
@@ -53,7 +54,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tb" / "formal"))
-from check_list import CHECKS, CUTS, GAPS, MUTANTS, NOT_REACHED, SLOW_PATH_BY
+from check_list import ALSO_FINDS, CHECKS, CUTS, GAPS, MUTANTS, NOT_REACHED, SLOW_PATH_BY
 
 ROOT = Path(__file__).resolve().parent.parent
 FORMAL = ROOT / "tb" / "formal"
@@ -299,15 +300,16 @@ def report_errors(report: str, expected_versions: list[str], depths: dict[str, s
         f"not in the report: {v}" for v in expected_versions if f"# {v}" not in report.split("\n")
     ]
     rows = {}
-    gaps = []
+    more: dict[str, list[tuple[str, str]]] = {"also": [], "gap": []}
     for line in report.splitlines():
         if line.startswith(("#", "check ")):
             continue
-        if line.startswith("gap "):
-            _, name, depth, result, _, mutant = line.split(maxsplit=5)
-            gaps.append((name, mutant))
-            if depth != depths.get(name) or result != "not-found":
-                errors.append(f"gap {name} {mutant}: depth {depth}, {result}")
+        if line.startswith(("also ", "gap ")):
+            kind, name, depth, result, _, mutant = line.split(maxsplit=5)
+            more[kind].append((name, mutant))
+            good = r"rvfi_\w+\.sv:\d+" if kind == "also" else "not-found"
+            if depth != depths.get(name) or not re.fullmatch(good, result):
+                errors.append(f"{kind} {name} {mutant}: depth {depth}, {result}")
             continue
         name, *cells = line.split(maxsplit=7)
         if name in rows or name not in CHECKS:
@@ -330,8 +332,9 @@ def report_errors(report: str, expected_versions: list[str], depths: dict[str, s
             errors.append(f"{name}: proof {proof}, reach {reach}")
         if killed != mutant or not re.match(r"(rvfi_\w+\.sv:\d+|wrapper\.)", place):
             errors.append(f"{name}: mutant {killed}: {place}")
-    if sorted(gaps) != sorted(GAPS):
-        errors.append(f"gaps in the report: {sorted(gaps)}, listed: {sorted(GAPS)}")
+    for kind, listed in (("also", ALSO_FINDS), ("gap", GAPS)):
+        if sorted(more[kind]) != sorted(listed):
+            errors.append(f"{kind} in the report: {sorted(more[kind])}, listed: {sorted(listed)}")
     return errors
 
 
@@ -382,9 +385,14 @@ def main() -> int:
         ap.error("no check has such a name")
 
     mutant_folders = {}
-    gaps = [g for g in GAPS if g[0] in chosen and "mutant" in args.parts]
+    more = [
+        (kind, check, mutant)
+        for kind, pairs in (("also", ALSO_FINDS), ("gap", GAPS))
+        for check, mutant in pairs
+        if check in chosen and "mutant" in args.parts
+    ]
     if "mutant" in args.parts:
-        for mutant in sorted({CHECKS[c] for c in chosen} | {m for _, m in gaps}):
+        for mutant in sorted({CHECKS[c] for c in chosen} | {m for *_, m in more}):
             rtl = make_mutant(mutant)
             mutant_folders[mutant] = make_base(f"on_{mutant}", args.config, rtl)
 
@@ -415,7 +423,12 @@ def main() -> int:
             for part in args.parts
             if not (check == "cover" and part == "reach")  # it is one itself
         }
-        gap_runs = {g: pool.submit(run_proof, g[0], mutant_folders[g[1]]) for g in gaps}
+        more_runs = {
+            (kind, check, mutant): pool.submit(
+                run_mutant if kind == "also" else run_proof, check, mutant_folders[mutant]
+            )
+            for kind, check, mutant in more
+        }
         for check in chosen:
             cells = {p: runs[check, p].result() for p in args.parts if (check, p) in runs}
             if "mutant" in cells and "proof" in cells and not cells["proof"].ok:
@@ -440,19 +453,23 @@ def main() -> int:
                 f"{CHECKS[check]:<30}{mutant[1]:<5}{mutant[0]}",
                 flush=True,
             )
-        if gaps:
-            print("# Known gaps: errors in the core that no check finds, on the closest checks.")
-        for (check, mutant), run in gap_runs.items():
+        if more:
+            print("# also: a further mutant, and where the check fails on it.", end="")
+            print(" gap: a mutant that no check finds.")
+        for (kind, check, mutant), run in more_runs.items():
             r = run.result()
             total["mutant"] += r.seconds
-            text = "not-found" if r.ok else f"BAD({r.text})"
+            if kind == "also" and "proof" in args.parts and not runs[check, "proof"].result().ok:
+                r = Result(False, "no proof", r.seconds)
+            text = "not-found" if r.ok and kind == "gap" else r.text if r.ok else f"BAD({r.text})"
             if not r.ok:
                 bad += 1
-                print(f"{check} gap {mutant}: {r.text}\n{r.log[-2500:]}", file=sys.stderr)
+                print(f"{kind} {check} {mutant}: {r.text}\n{r.log[-2500:]}", file=sys.stderr)
             print(
-                f"gap {check:<24}{depths[check]:<9}{text:<14} {r.seconds!s:<5}{mutant}", flush=True
+                f"{kind:<5}{check:<24}{depths[check]:<9}{text:<26} {r.seconds!s:<5}{mutant}",
+                flush=True,
             )
-    print(f"# {len(chosen)} checks, {len(runs) + len(gap_runs)} runs, {bad} not as required.")
+    print(f"# {len(chosen)} checks, {len(runs) + len(more_runs)} runs, {bad} not as required.")
     seconds = ", ".join(f"{p} {total[p]}" for p in args.parts)
     elapsed = round(time.monotonic() - begin)
     print(f"# solver seconds: {seconds}. Elapsed {elapsed} s, {args.jobs} jobs.")

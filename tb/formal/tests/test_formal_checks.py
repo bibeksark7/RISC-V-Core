@@ -195,6 +195,35 @@ def test_a_gap_must_still_be_one(tmp_path, monkeypatch, capsys, result, text, co
 
 
 @pytest.mark.parametrize(
+    ("proof", "mutant", "text"),
+    [
+        (fc.Result(True, "PASS"), fc.Result(True, "a.sv:42"), "a.sv:42"),
+        (fc.Result(True, "PASS"), fc.Result(False, "PASS"), "BAD(PASS)"),
+        (fc.Result(True, "PASS"), fc.Result(False, "TIMEOUT"), "BAD(TIMEOUT)"),
+        (fc.Result(False, "FAIL"), fc.Result(True, "a.sv:42"), "BAD(no proof)"),
+    ],
+)
+def test_a_further_mutant_must_be_found(tmp_path, monkeypatch, capsys, proof, mutant, text):
+    monkeypatch.setattr(fc, "BUILD", tmp_path)
+    monkeypatch.setattr(fc, "ALSO_FINDS", [("reg_ch0", "mcycle_write_ignored")])
+    monkeypatch.setattr(fc, "run_proof", lambda *_: proof)
+    monkeypatch.setattr(fc, "run_reach", lambda *_: fc.Result(True, "1/1"))
+    first = fc.Result(True, "a.sv:42")
+    monkeypatch.setattr(
+        fc, "run_mutant", lambda _, d: mutant if "on_mcycle_write_ignored" in str(d) else first
+    )
+    monkeypatch.setattr(sys, "argv", ["formal_checks.py", "reg_ch0"])
+    assert fc.main() == (1 if "BAD" in text else 0)
+    row = next(r for r in capsys.readouterr().out.splitlines() if r.startswith("also "))
+    assert row.split(maxsplit=3) == [
+        "also",
+        "reg_ch0",
+        "1/12",
+        f"{text:<26} 0    mcycle_write_ignored",
+    ]
+
+
+@pytest.mark.parametrize(
     ("old", "new"),
     [
         ("csr_written = 0;", "csr_written = 1;"),  # the line to change is another one
@@ -222,6 +251,12 @@ def test_a_fault_that_riscv_formal_has_corrected_ends_the_run(tmp_path):
 # -------------------------------------------------------------------- report
 
 
+@pytest.fixture
+def one_gap(monkeypatch):
+    """A gap for the tests of reports, because the committed list may be empty."""
+    monkeypatch.setattr(fc, "GAPS", [("csrw_mcycle_ch0", "mcycle_write_ignored")])
+
+
 def good_report() -> tuple[str, list[str], dict[str, str]]:
     depths = dict.fromkeys(fc.CHECKS, "14")
     rows = [
@@ -229,11 +264,12 @@ def good_report() -> tuple[str, list[str], dict[str, str]]:
         + ("wrapper.imem_two_seen, wrapper.x" if c == "cover" else "rvfi_reg_check.sv:42")
         for c, m in fc.CHECKS.items()
     ]
+    rows += [f"also {c}  14  rvfi_csrc_inc_check.sv:77  9  {m}" for c, m in fc.ALSO_FINDS]
     rows += [f"gap {c}  14  not-found  9  {m}" for c, m in fc.GAPS]
     return "\n".join(["# rtl tree: abc", "check  depth", *rows, "# end"]), ["rtl tree: abc"], depths
 
 
-def test_a_good_report_is_accepted():
+def test_a_good_report_is_accepted(one_gap):
     assert fc.report_errors(*good_report()) == []
 
 
@@ -265,28 +301,46 @@ def test_a_good_report_is_accepted():
             "reg_ch0: mutant no_forwarding_mem_rs1: BAD(PASS)",
         ),
         (
-            "gap csrc_inc_mcycle_ch0  14  not-found",
-            "gap csrc_inc_mcycle_ch0  14  BAD(FAIL)",
-            "gap csrc_inc_mcycle_ch0 mcycle_write_ignored: depth 14, BAD(FAIL)",
+            "gap csrw_mcycle_ch0  14  not-found",
+            "gap csrw_mcycle_ch0  14  BAD(FAIL)",
+            "gap csrw_mcycle_ch0 mcycle_write_ignored: depth 14, BAD(FAIL)",
         ),
         (
-            "gap csrc_inc_mcycle_ch0  14",
-            "gap csrc_inc_mcycle_ch0  5",
-            "gap csrc_inc_mcycle_ch0 mcycle_write_ignored: depth 5, not-found",
+            "gap csrw_mcycle_ch0  14",
+            "gap csrw_mcycle_ch0  5",
+            "gap csrw_mcycle_ch0 mcycle_write_ignored: depth 5, not-found",
+        ),
+        (
+            "also csrc_inc_mcycle_ch0  14  rvfi_csrc_inc_check.sv:77",
+            "also csrc_inc_mcycle_ch0  14  BAD(PASS)",
+            "also csrc_inc_mcycle_ch0 mcycle_write_ignored: depth 14, BAD(PASS)",
+        ),
+        (
+            "also csrc_inc_mcycle_ch0  14",
+            "also csrc_inc_mcycle_ch0  5",
+            "also csrc_inc_mcycle_ch0 mcycle_write_ignored: depth 5, rvfi_csrc_inc_check.sv:77",
         ),
     ],
 )
-def test_a_bad_report_is_rejected(old, new, message):
+def test_a_bad_report_is_rejected(one_gap, old, new, message):
     report, versions, depths = good_report()
     assert report.count(old) == 1
     assert message in fc.report_errors(report.replace(old, new), versions, depths)
 
 
-def test_a_missing_gap_is_rejected():
+@pytest.mark.parametrize(
+    "row",
+    [
+        "gap csrw_mcycle_ch0  14  not-found  9  mcycle_write_ignored\n",
+        "also csrc_inc_mcycle_ch0  14  rvfi_csrc_inc_check.sv:77  9  mcycle_write_ignored\n",
+    ],
+)
+def test_a_missing_gap_or_further_mutant_is_rejected(one_gap, row):
     report, versions, depths = good_report()
-    row = "gap csrw_mcycle_ch0  14  not-found  9  mcycle_write_ignored\n"
     assert report.count(row) == 1
-    assert "gaps in the report" in fc.report_errors(report.replace(row, ""), versions, depths)[0]
+    errors = fc.report_errors(report.replace(row, ""), versions, depths)
+    assert len(errors) == 1
+    assert errors[0].startswith(f"{row.split()[0]} in the report")
 
 
 # ----------------------------------------------------------------- real runs

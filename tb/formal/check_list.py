@@ -3,6 +3,7 @@
 CHECKS       every check that checks.cfg generates, with the mutant that it must find.
              Each consistency check has a mutant aimed at it; the instruction and CSR
              checks share some.
+ALSO_FINDS   further mutants that a check must find.
 GAPS         errors that no check finds, each with the checks that come closest to it.
 NOT_REACHED  assertions of riscv-formal that cannot be reached on this core, with
              the reason. The list is exact: one that is reached is an error too.
@@ -158,16 +159,14 @@ READ_ONLY = "f11 f12 f13 f14 f15".split()
 CHECKS |= {f"csr_ill_{a}_ch0": "every_csr_access_legal" for a in [*UNIMPLEMENTED, *READ_ONLY]}
 
 
-# A write to a counter is lost and the counter keeps counting. No check of riscv-formal
-# compares a counter with the value that was written: csrw looks at the value that the
-# port reports for the instruction, csrc_inc also accepts a value that is not below the
-# earlier read, and csrc_upcnt assumes that there is no write. Simulation covers it (CNT-1,
-# CNT-2).
-GAPS = [
-    (f"{check}_{counter}_ch0", f"{counter}_write_ignored")
-    for counter in ("mcycle", "minstret")
-    for check in ("csrw", "csrc_inc", "csrc_upcnt")
+# A write to a counter is lost and the counter keeps counting. Only csrc_inc compares a
+# counter with the value that was written, in the assertion that the patch adds.
+ALSO_FINDS = [
+    ("csrc_inc_mcycle_ch0", "mcycle_write_ignored"),
+    ("csrc_inc_minstret_ch0", "minstret_write_ignored"),
 ]
+
+GAPS: list[tuple[str, str]] = []  # none is known
 
 
 def _insn(names: list[str], *lines: int) -> dict[str, list[str]]:
