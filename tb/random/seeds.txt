@@ -1,0 +1,22 @@
+# The fixed list of random programs: profile, seeds, memory delays (the profiles of
+# tb/harness/tests/harness_util.py). scripts/random_programs.py runs all of them for the
+# report. A seed that ever failed is added at the end, with its delays and a comment, and
+# stays. Numbers of 1000000 and above are the new seeds of the CI runs.
+hazard  1-15   default
+hazard  16-30  no-delay
+hazard  31-45  slow
+branch  1-15   default
+branch  16-30  no-delay
+branch  31-45  slow
+memory  1-15   default
+memory  16-30  no-delay
+memory  31-45  slow
+trap    1-15   default
+trap    16-30  no-delay
+trap    31-45  slow
+csr     1-15   default
+csr     16-30  no-delay
+csr     31-45  slow
+muldiv  1-15   default
+muldiv  16-30  no-delay
+muldiv  31-45  slow

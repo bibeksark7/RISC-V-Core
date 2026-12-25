@@ -75,19 +75,19 @@ COMMON = {
 PROFILES: dict[str, dict[str, float]] = {
     "hazard": COMMON
     | {"alu": 20, "alu_imm": 10, "load": 14, "store": 6, "muldiv": 3, "alu_corner": 5}
-    | {"indexed": 4, "jump_register": 2, "call": 1, "csr": 0.5},
+    | {"indexed": 4, "pointer": 3, "jump_register": 2, "call": 1, "csr": 0.5},
     "branch": COMMON
     | {"alu_imm": 10, "branch": 25, "back_branch": 8, "jump": 6, "back_jump": 3}
     | {"jump_register": 8, "call": 5, "misaligned_jump": 4, "loop": 2, "fence_i": 0.3},
     "memory": COMMON
-    | {"load": 20, "store": 20, "indexed": 12, "boundary": 2, "fence": 1, "fence_i": 0.5}
-    | {"self_modify": 1, "misaligned_access": 1, "outside_ram": 0.5},
+    | {"load": 20, "store": 20, "indexed": 12, "pointer": 3, "boundary": 3, "fence": 1}
+    | {"self_modify": 1, "fence_i": 0.5, "misaligned_access": 1, "outside_ram": 0.5},
     "trap": COMMON
     | {"illegal": 6, "misaligned_access": 6, "misaligned_jump": 3, "outside_ram": 5}
-    | {"boundary": 3, "environment": 3, "jump_outside": 2, "run_off_end": 1.5}
+    | {"boundary": 4, "environment": 4, "jump_outside": 2, "run_off_end": 1.5}
     | {"csr_illegal": 2, "csr": 3, "return": 2, "change_handler": 1, "wait": 1, "muldiv": 3},
     "csr": COMMON
-    | {"csr": 30, "csr_read_only": 3, "csr_illegal": 3, "csr_mtvec": 2, "return": 2}
+    | {"csr": 30, "csr_read_only": 4, "csr_illegal": 3, "csr_mtvec": 2, "return": 2}
     | {"change_handler": 1, "counter_carry": 2, "counter_read": 2, "wait": 0.5},
     "muldiv": COMMON
     | {"muldiv": 20, "muldiv_corner": 12, "alu": 12, "load": 6, "indexed": 1, "return": 0.2},
@@ -253,7 +253,8 @@ class Generator:
 
     def store(self) -> None:
         op = self.rng.choice(list(STORES))
-        self.emit(f"{op} x{self.rs()}, {self.offset(STORES[op])}(x{self.base})")
+        reg = self.base if self.rng.random() < 0.03 else self.rs()
+        self.emit(f"{op} x{reg}, {self.offset(STORES[op])}(x{self.base})")
 
     # ------------------------------------------------------------ operands
 
@@ -285,13 +286,25 @@ class Generator:
         self.emit(f"add x{self.t0}, x{self.t0}, x{self.base}")
         at = self.window_start - DATA_BYTES // 2
         reg = self.rd() if op in LOADS else self.rs()
-        self.emit(f"{op} x{reg}, {at}(x{self.t0})")
+        self.emit(f"{op} x{self.rng.choice((reg, reg, self.t0))}, {at}(x{self.t0})")
+
+    def pointer(self) -> None:
+        """An address that comes from memory just before it is used."""
+        op = self.rng.choice([*LOADS, *STORES])
+        slot, to = self.offset(4), self.offset((LOADS | STORES)[op])
+        self.emit(f"addi x{self.t0}, x{self.base}, {to}")
+        self.emit(f"sw x{self.t0}, {slot}(x{self.base})")
+        self.emit(f"lw x{self.t0}, {slot}(x{self.base})")
+        self.simple(self.rng.randint(0, 1))
+        reg = self.rd() if op in LOADS else self.rs()
+        self.emit(f"{op} x{reg}, 0(x{self.t0})")
 
     def access(self, address: int) -> None:
         """A load or store of any size at an address, which may trap."""
         op = self.rng.choice([*LOADS, *STORES])
         imm = self.imm12()
         self.emit(f"li x{self.t0}, {(address - imm) & 0xFFFF_FFFF:#x}")
+        self.simple(self.rng.randint(0, 2))
         reg = self.rd() if op in LOADS else self.rs()
         self.emit(f"{op} x{reg}, {imm}(x{self.t0})")
 
@@ -455,7 +468,16 @@ class Generator:
         self.emit(f".word {self.illegal_word():#010x}")
 
     def environment(self) -> None:
-        self.emit(self.rng.choice(("ecall", "ebreak")))
+        call = self.rng.choice(("ecall", "ebreak"))
+        if self.rng.random() < 0.7:
+            self.emit(call)
+            return
+        target = self.label()  # a jump behind it, which the trap has to drop
+        self.address_in(self.t0, target)
+        self.emit(call)
+        self.emit(f"jalr x{self.rd()}, 0(x{self.t0})")
+        self.junk()
+        self.place(target)
 
     def jump_outside(self) -> None:
         """A jump to an address where nothing can be fetched."""
@@ -508,8 +530,10 @@ class Generator:
         """Reads, which are legal only without a write; and writes, which trap."""
         address = self.rng.choice(CSRS_READ_ONLY)
         if self.rng.random() < 0.5:
-            op = self.rng.choice(("csrrs", "csrrc"))
-            self.emit(f"{op} x{self.rd()}, {address:#x}, x0")
+            op, zero = self.rng.choice(
+                (("csrrs", "x0"), ("csrrc", "x0"), ("csrrsi", 0), ("csrrci", 0))
+            )
+            self.emit(f"{op} x{self.rd()}, {address:#x}, {zero}")
         else:
             self.csr_access(address)
 
