@@ -383,6 +383,19 @@ random_tests() {
     "$PROJECT_VENV/bin/python" -m pytest -q -p no:cacheprovider tb/random/tests
 }
 
+# act4_report_current: building the compliance tests, if the ones here are not current, and
+# running all of them on the core again gives the committed report (COMP-1).
+act4_report_current() {
+    local now
+    "$SCRIPT_DIR/build_act4_tests.sh" >&2 || return 1
+    now="$("$PROJECT_VENV/bin/python" scripts/act4_compliance.py --report)" || { grep '^BAD' <<<"$now"; return 1; }
+    diff -u reports/act4_inorder.txt - <<<"$now"
+}
+
+act4_tests() {
+    "$PROJECT_VENV/bin/python" -m pytest -q -p no:cacheprovider tb/act4/tests
+}
+
 # ----------------------------------------------------------------- phases
 
 phase0() {
@@ -440,7 +453,7 @@ phase2() {
 }
 
 # Phase 3 repeats every phase 2 check, then adds its own. It is not complete: the
-# checks of compliance, code coverage and mutants come with them, and until then the
+# checks of code coverage and mutants come with them, and until then the
 # last check fails.
 phase3() {
     phase2
@@ -449,6 +462,8 @@ phase3() {
     check "random programs of the fixed list pass, report reproducible" random_report_current
     check "every coverage goal is met, report reproducible" coverage_report_current
     check "random programs find errors, worthless sweeps and coverage fail" random_tests
+    check "every compliance test of the list passes, report reproducible" act4_report_current
+    check "compliance suites find wrong cores, incomplete runs fail" act4_tests
     check "rule for closed rows of the verification plan is tested" rows_closed_tested
     check "every phase 3 row of the verification plan is closed" rows_closed 3
 }
