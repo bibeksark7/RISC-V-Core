@@ -1,0 +1,148 @@
+# The compliance tests of the ACT4 framework that have to exist, see scripts/act4_compliance.py.
+#
+#   run SUITE TEST                 built and run
+#   empty SUITE TEST               built and run, but compares no value on this core
+#   not-built SUITE TEST NEEDS     the core does not have these extensions ("A|B": one of them)
+#   not-applicable SUITE REASON
+#
+# The names are those of the framework: the tests of the suite ExceptionsSm of older releases are now
+# the Exceptions_Sm tests of the suite Exceptions.
+
+run I I-add-00
+run I I-addi-00
+run I I-and-00
+run I I-andi-00
+run I I-auipc-00
+run I I-beq-00
+run I I-bge-00
+run I I-bgeu-00
+run I I-blt-00
+run I I-bltu-00
+run I I-bne-00
+run I I-fence-00
+run I I-jal-00
+run I I-jalr-00
+run I I-lb-00
+run I I-lbu-00
+run I I-lh-00
+run I I-lhu-00
+run I I-lui-00
+run I I-lw-00
+empty I I-nop-00  # a nop has no result
+run I I-or-00
+run I I-ori-00
+run I I-sb-00
+run I I-sh-00
+run I I-sll-00
+run I I-slli-00
+run I I-slt-00
+run I I-slti-00
+run I I-sltiu-00
+run I I-sltu-00
+run I I-sra-00
+run I I-srai-00
+run I I-srl-00
+run I I-srli-00
+run I I-sub-00
+run I I-sw-00
+run I I-xor-00
+run I I-xori-00
+
+run M M-div-00
+run M M-divu-00
+run M M-mul-00
+run M M-mulh-00
+run M M-mulhsu-00
+run M M-mulhu-00
+run M M-rem-00
+run M M-remu-00
+
+run Zicsr Zicsr-csrrc-00
+run Zicsr Zicsr-csrrci-00
+run Zicsr Zicsr-csrrs-00
+run Zicsr Zicsr-csrrsi-00
+run Zicsr Zicsr-csrrw-00
+run Zicsr Zicsr-csrrwi-00
+
+run Zifencei Zifencei-fence.i-00
+
+not-built Sm Sm_F-00 F
+not-built Sm Sm_H_hcsr_access-00 H
+not-built Sm Sm_H_hcsr_addr-00 H
+not-built Sm Sm_H_hcsr_walk-00 H
+not-built Sm Sm_H_hcsr_walk-01 H
+not-built Sm Sm_H_hcsr_walk-02 H
+not-built Sm Sm_H_hcsr_walk-03 H
+not-built Sm Sm_H_hcsr_walk-04 H
+not-built Sm Sm_H_hcsr_walk-05 H
+not-built Sm Sm_H_inst-00 H
+not-built Sm Sm_H_replica-00 H
+not-built Sm Sm_H_trap-00 H
+not-built Sm Sm_H_tvm-00 H
+not-built Sm Sm_H_vsepc-00 H
+not-built Sm Sm_VF_M-00 Zve32f
+not-built Sm Sm_V_vcsr_M-00 Zve32x
+not-built Sm Sm_V_vl_walk_M-00 Zve32x
+not-built Sm Sm_V_vl_walk_M-01 Zve32x
+not-built Sm Sm_V_vl_walk_M-02 Zve32x
+not-built Sm Sm_V_vl_walk_M-03 Zve32x
+not-built Sm Sm_V_vset_M-00 Zve32x
+not-built Sm Sm_Zicntr-00 Zicntr
+not-built Sm Sm_Zicntr_H-00 H Zicntr
+run Sm Sm_csr_insufficient_priv-00
+run Sm Sm_csr_ro-00
+run Sm Sm_csr_ro-01
+run Sm Sm_inst-00
+run Sm Sm_mcause-00
+run Sm Sm_mcsr_access-00
+run Sm Sm_mcsr_addr-00
+run Sm Sm_mcsr_cntr-00
+run Sm Sm_mcsr_walk-00
+run Sm Sm_mcsr_walk-01
+run Sm Sm_mcsr_walk-02
+run Sm Sm_mcsr_walk-03
+run Sm Sm_mcsr_walk-04
+run Sm Sm_mcsr_walk-05
+run Sm Sm_mcsr_walk-06
+run Sm Sm_mcsr_walk-07
+run Sm Sm_mcsr_walk-08
+run Sm Sm_mcsr_walk-09
+run Sm Sm_mcsr_walk-10
+run Sm Sm_mcsr_walk-11
+run Sm Sm_misa-00
+run Sm Sm_mstatus_sd-00
+empty Sm Sm_satp_from_m-00  # its body needs supervisor mode
+empty Sm Sm_satp_from_s-00  # its body needs supervisor mode
+empty Sm Sm_scsr_from_m-00  # its body needs supervisor mode
+empty Sm Sm_shadow-00  # its body needs supervisor mode
+run Sm Sm_xret-00
+
+not-built Exceptions Exceptions_F-00 F
+not-built Exceptions Exceptions_HSm_ecall-00 H
+not-built Exceptions Exceptions_HSm_hedeleg_vs-00 H
+not-built Exceptions Exceptions_HSm_hedeleg_vu-00 H
+not-built Exceptions Exceptions_HSm_hlv-00 H
+not-built Exceptions Exceptions_HSm_tsr-00 H
+not-built Exceptions Exceptions_HSm_xtinst-00 H
+not-built Exceptions Exceptions_H_ecall-00 H
+not-built Exceptions Exceptions_H_hedeleg_s-00 H
+not-built Exceptions Exceptions_H_hedeleg_u-00 H
+not-built Exceptions Exceptions_H_hedeleg_vs-00 H
+not-built Exceptions Exceptions_H_hedeleg_vu-00 H
+not-built Exceptions Exceptions_H_hlv-00 H
+not-built Exceptions Exceptions_H_virtual-00 H
+not-built Exceptions Exceptions_H_xtinst-00 H
+not-built Exceptions Exceptions_S-00 S
+run Exceptions Exceptions_Sm-00
+empty Exceptions Exceptions_Sm_medeleg_m-00  # its body needs supervisor mode
+empty Exceptions Exceptions_Sm_medeleg_s-00  # its body needs supervisor mode
+empty Exceptions Exceptions_Sm_medeleg_u-00  # its body needs supervisor mode
+not-built Exceptions Exceptions_U-00 U
+not-built Exceptions Exceptions_Zaamo-00 Zaamo
+not-built Exceptions Exceptions_Zalrsc-00 Zalrsc
+not-built Exceptions Exceptions_Zc-00 Zca
+not-built Exceptions Exceptions_ZicboS-00 S Zicbom|Zicboz|Zicbop
+not-built Exceptions Exceptions_ZicboSm-00 Zicbom|Zicboz|Zicbop
+not-built Exceptions Exceptions_ZicboU-00 U Zicbom|Zicboz|Zicbop
+
+not-applicable InterruptsSm the core has no interrupt sources before phase 10
