@@ -32,10 +32,10 @@ Status values: **planned**, **in progress**, **done**, **gap** (documented, with
 | ISA tests | riscv-tests (`rv32ui`, `rv32um`, and the machine-mode `rv32mi` tests; M4: `rv32ua`, `rv32si`, and the `rv32mi` tests that need M4 features) in co-simulation | fast CI |
 | Compliance | riscv-arch-test through ACT4, Sail 0.16 reference | nightly |
 | Co-simulation | Verilator harness + Spike, every packet compared | fast CI (short), nightly (long) |
-| Random programs | in-house generator, written from the ISA manual | nightly seed sweeps |
+| Random programs | in-house generator, written from the ISA manual | fast CI (a sample), nightly (the fixed list and new seeds), checkpoint |
 | Formal | riscv-formal (core), SymbiYosys (block invariants) | nightly |
 | Assertions | SVA bound to blocks, run in Verilator | every simulation |
-| Coverage | functional coverage in the harness, Verilator line and toggle coverage | nightly |
+| Coverage | functional coverage in a separate harness build, Verilator line and toggle coverage | nightly, checkpoint |
 | Mutation | patch-based RTL mutants, each killed by a named test | checkpoint |
 | Benchmarks | CoreMark, Dhrystone, Embench-IoT in co-simulation and on FPGA | nightly (simulation) |
 
@@ -83,7 +83,7 @@ changed to set only the low 32 bits; no other test did.
 | ISA-2 | M extension | riscv-tests `rv32um-p-*`; division corner cases (divide by zero, overflow) | all pass; corner cases covered | 2 | done (`sw/directed/div_corners.S`) |
 | ISA-3 | Zicsr | riscv-tests `rv32mi-p-csr` and `rv32mi-p-mcsr`, CSR-1 | all pass | 2 | done |
 | ISA-4 | Zifencei | riscv-tests `rv32ui-p-fence_i`, self-modifying-code directed test | stores are fetched after FENCE.I | 2 | done (`sw/directed/fence_i.S`) |
-| ISA-5 | Every opcode | functional coverage bin per instruction | 100% of implemented instructions retired in co-simulation | 3 | planned |
+| ISA-5 | Every opcode | functional coverage bin per instruction | 100% of implemented instructions retired in co-simulation | 3 | done (`insn.retired` in `reports/coverage_inorder.txt`; ECALL and EBREAK never retire and count when they trap) |
 | ISA-6 | Machine-mode behavior | riscv-tests `rv32mi-p-*` that apply to M-mode only (table below) | all applicable tests pass in co-simulation | 2 | done |
 
 One `rv32ui-p` test does not apply. `ma_data` checks that misaligned loads and stores return the
@@ -166,10 +166,10 @@ pointers, handshakes) are added with each block and listed in its unit-test row.
 
 | ID | Feature | Method | Pass criterion / coverage | Phase | Status |
 |---|---|---|---|---|---|
-| PIPE-1 | Forwarding paths | random hazard-heavy programs | every path (MEM to EX, WB to EX, each operand) covered | 2, 3 | in progress: directed program done (`sw/directed/hazards.S`); random programs and measured coverage in Phase 3 |
-| PIPE-2 | Load-use stall | directed and random | stall bin covered; results correct | 2, 3 | in progress: directed programs done (`sw/directed/hazards.S`, `sw/directed/hpm_counters.S`); random programs and measured coverage in Phase 3 |
-| PIPE-3 | Branch and jump flush | random branch-heavy programs | taken/not-taken per branch type covered | 2, 3 | in progress: directed program done (`sw/directed/branches.S`); random programs and measured coverage in Phase 3 |
-| PIPE-4 | Mul/div stall with hazards | random programs mixing M and dependent ALU ops | covered and correct | 2, 3 | in progress: directed program done (`sw/directed/hazards.S`); random programs and measured coverage in Phase 3 |
+| PIPE-1 | Forwarding paths | random hazard-heavy programs | every path (MEM to EX, WB to EX, each operand) covered | 2, 3 | done (`sw/directed/hazards.S`; bins `forward.*` and `kept.*` in `reports/coverage_inorder.txt`) |
+| PIPE-2 | Load-use stall | directed and random | stall bin covered; results correct | 2, 3 | done (`sw/directed/hazards.S`, `sw/directed/hpm_counters.S`; bins `wait.load_use.*`) |
+| PIPE-3 | Branch and jump flush | random branch-heavy programs | taken/not-taken per branch type covered | 2, 3 | done (`sw/directed/branches.S`; bins `control.*` and `discard.*`) |
+| PIPE-4 | Mul/div stall with hazards | random programs mixing M and dependent ALU ops | covered and correct | 2, 3 | done (`sw/directed/hazards.S`; bins `wait.mul_busy.*`, `wait.div_busy.*` and `forward.*.muldiv`) |
 | PIPE-5 | CSR restart | CSR instructions followed by dependent instructions | correct values; restart counted | 2 | done (`sw/directed/csr_restart.S`; the count in `sw/directed/hpm_counters.S`) |
 | PIPE-6 | Decoder | cocotb test against a Python decode table: every opcode, `funct3` and `funct7` combination, plus random 32-bit words; the table and the Python instruction model are checked against Spike on 40000 random instructions | legal/illegal and decoded fields match the table | 2 | done (`tb/unit/decoder`) |
 | PIPE-7 | ALU and branch compare | cocotb test with a Python model, random and corner operands (0, -1, min, max, shift amounts 0 and 31) | model match | 2 | done (`tb/unit/alu`) |
@@ -210,9 +210,9 @@ pointers, handshakes) are added with each block and listed in its unit-test row.
 
 | ID | Feature | Method | Pass criterion | Phase | Status |
 |---|---|---|---|---|---|
-| RAND-1 | In-house generator | profiles: hazard-heavy, branch-heavy, memory-aliasing, trap-heavy, CSR; nightly seed sweeps of millions of instructions | at least 10 million instructions per core version match Spike across logged seeds | 3 (in-order), 5-7 | planned |
+| RAND-1 | In-house generator | profiles: hazard-heavy, branch-heavy, memory-aliasing, trap-heavy, CSR, multiply and divide; a fixed list of seeds, and new seeds in every nightly run | at least 10 million retired instructions per core version match Spike on the fixed list, and at least 1 million for each profile; traps do not count | 3 (in-order), 5-7 | in progress: in-order core done (`reports/random_inorder.txt`, `tb/random/tests`) |
 | RAND-2 | riscv-dv pygen | default instruction streams | same as RAND-1 | 3 | gap: not used, because it pins packages that do not exist for Python 3.14 and is hardly maintained (decision D-053). There is no second generator; riscv-tests, ACT4 and riscv-formal are the independent sources |
-| RAND-3 | Replay | rerun a failing seed | identical failure | 3 | planned |
+| RAND-3 | Replay | rerun a failing seed | identical failure | 3 | done (`scripts/random_programs.py --replay`, `tb/random/tests/test_random.py`) |
 | COMP-1 | ACT4 compliance | the `I`, `M`, `Zicsr` and `Zifencei` suites and the machine-mode tests, on every feature that ISA-1 to ISA-4 test with riscv-tests | all pass | 3 | planned |
 
 ### 3.11 Mutation testing
@@ -240,6 +240,7 @@ a new test or recorded here as a gap with its reason.
 
 Collected in the harness from RVFI and from internal signals exposed for coverage. Goals are 100%
 of the bins below unless a bin is shown to be unreachable, which is recorded with its reason.
+`tb/cov/goals.py` has the names of all bins and the unreachable ones.
 
 | Group | Bins |
 |---|---|
@@ -259,7 +260,7 @@ either covered by a new test or explained in the report.
 
 | ID | Goal | Method | Pass criterion | Phase | Status |
 |---|---|---|---|---|---|
-| COV-1 | Functional coverage | the bins above, collected over the directed, random and compliance programs | every bin that applies to the core is hit, or is listed as unreachable with the reason; the check fails when a bin is empty | 3 (in-order groups), 5-7, 9 | planned |
+| COV-1 | Functional coverage | the bins above, in a harness build of their own (`tb/cov`). The random programs alone must hit them; the directed programs are counted apart. Bins that RVFI shows are counted again from the traces by separate code | every bin that applies to the core is hit, or is listed as unreachable with the reason; the check fails when a bin is empty, when a bin listed as unreachable is hit, or when the two counts differ | 3 (in-order groups), 5-7, 9 | in progress: in-order groups done (`reports/coverage_inorder.txt`) |
 | COV-2 | Code coverage | Verilator line and toggle coverage over the same programs and the unit tests | every line is covered or explained in the report; toggle coverage is reported without a goal | 3, 5-7, 9 | planned |
 
 ## 5. Reporting

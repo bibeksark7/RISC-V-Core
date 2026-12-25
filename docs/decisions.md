@@ -1057,3 +1057,56 @@ of the same kind and take about the same time, so taking every second one gives 
 without a list to maintain. The runner accepts a mutant only if the check passes on the correct core, so
 the three runs of a check stay in one job. The number of shares comes from the job matrix and not from a
 second constant, so adding or removing a share cannot leave checks out in silence.
+
+---
+
+## D-057: Random programs from a fixed list, plus new seeds in every full run
+
+**Decision.** `tb/random/seeds.txt` lists 270 programs: 45 seeds for each of the six profiles, a third with
+each kind of memory delays. The committed report, the checkpoint and the coverage use only this list. The
+`full` workflow also runs 90 seeds that depend on its run number. A new seed that fails is added to the list.
+The minimum of 1 million instructions per profile and 10 million in total counts only instructions of the
+fixed list that retired and were compared with Spike.
+
+**Alternatives.** New seeds in every run and no list; a fixed list only; counting packets, which include
+traps.
+
+**Reason.** A report can be made again and compared only if the seeds are fixed. A fixed list alone would
+stop finding errors after its first pass. The run number gives new seeds without a random choice that
+would be lost with the log, and repeating a CI run repeats its seeds. A trap-heavy program has many
+packets for few completed instructions, so traps are counted apart.
+
+The generator writes no expected results, because Spike runs in lockstep. It knows the ISA manual and the
+memory map, not the RTL.
+
+---
+
+## D-058: Functional coverage in a separate build, counted twice
+
+**Decision.** The coverage bins are SystemVerilog covergroups in `tb/cov`, bound to the simulation top and to
+the core. They are compiled only into their own harness build. The 1348 bins that the RVFI port shows are
+counted a second time by `tb/cov/trace_count.py` from the text of the RVFI trace, and
+`scripts/coverage.py` requires equal counts for every run. The two counters have separate decoders.
+
+**Alternatives.** Counting in the C++ harness; coverage in every build; one implementation of the bins.
+
+**Reason.** Bins inside the core need its internal signals, which a bound module can read without
+changing the RTL. An error in a coverage model usually shows as a bin that is hit too easily, and nothing
+else in the environment would notice it. The second count finds such an error. It is not possible for the
+132 bins inside the core, because the trace does not have these signals; the directed programs, whose
+counts are in a column of their own, are the only cross-check there. The separate build keeps the sweep fast.
+
+---
+
+## D-059: The random programs alone must reach the coverage goals
+
+**Decision.** A bin counts as covered only if a random program hits it. The directed programs run too, but
+have their own column. 90 programs of the fixed list (the first five seeds of each line) are measured. An
+excluded bin that is hit is an error.
+
+**Alternatives.** One sum over all programs; coverage of the complete list.
+
+**Reason.** With one sum, a directed program written for a case would hide that the generator never
+produces it. The first 90 programs hit every bin that can be hit, and measuring more would not change
+the result, only the time. An exclusion is a claim about the core, so the check must be able to
+disprove it.

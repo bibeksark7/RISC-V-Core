@@ -191,7 +191,7 @@ def main() -> int:
             second = traces[name] if name in RVFI_BINS else "-"
             print(f"{name:<50}{random[name]:<10}{directed[name]:<10}{second}")
     print("# excluded: bins that this core cannot hit. A hit is an error.")
-    for name, reason in EXCLUDED.items():
+    for name, reason in sorted(EXCLUDED.items()):
         print(f"excluded {name:<41}{random[name] + directed[name]:<10}{reason}")
     wanted = (RVFI_BINS | INORDER_BINS) - EXCLUDED.keys()
     hit = sum(random[n] > 0 for n in wanted)
