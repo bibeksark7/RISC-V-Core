@@ -1125,8 +1125,10 @@ from Sail's defaults; an own copy of the framework without the device check.
 
 **Reason.** The framework selects tests from this description, so a wrong entry removes tests without an
 error. A short file of differences would hide what Sail's defaults decide. The two devices lie outside the
-core's memory map, and no selected test uses them. The framework's own macros write the low word first.
-The harness acts on that word (spec section 6), and would act before the high word is there.
+core's memory map. Only the framework's startup code uses one of them: in the run on Sail it sets the timer so
+that it never raises an interrupt. What the tests do with a timer or a software interrupt is switched off for
+a core without them. The framework's own macros write the low word of `tohost` first. The harness acts on that
+word (spec section 6), and would act before the high word is there.
 
 ---
 
