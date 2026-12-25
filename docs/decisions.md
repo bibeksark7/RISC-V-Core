@@ -1110,3 +1110,53 @@ excluded bin that is hit is an error.
 produces it. The first 90 programs hit every bin that can be hit, and measuring more would not change
 the result, only the time. An exclusion is a claim about the core, so the check must be able to
 disprove it.
+
+---
+
+## D-060: The compliance configuration describes the core, except where the framework needs a device in Sail
+
+**Decision.** `tb/act4/config` has one description of the core for the framework (extensions and
+parameters) and one for Sail. The Sail file lists every setting of version 0.16. Sail gets a CLINT and an
+interrupt generator that the core does not have, because the framework refuses to build any test without
+them. The macros that end a test or print write the high word of `tohost` first.
+
+**Alternatives.** Starting from the framework's own Spike configuration; a file with only the differences
+from Sail's defaults; an own copy of the framework without the device check.
+
+**Reason.** The framework selects tests from this description, so a wrong entry removes tests without an
+error. A short file of differences would hide what Sail's defaults decide. The two devices lie outside the
+core's memory map, and no selected test uses them. The framework's own macros write the low word first.
+The harness acts on that word (spec section 6), and would act before the high word is there.
+
+---
+
+## D-061: The compliance tests are built with the compiler of the Ubuntu package
+
+**Decision.** The framework accepts GCC 15 or later. `scripts/act4_framework.py` lowers this limit to 14 and
+changes nothing else. CI builds the tests on Ubuntu 26.04, which has the same compiler package as the
+development machine, and runs them on Ubuntu 24.04 like everything else. The tests are cached under a key
+made of the configuration and of the scripts that hold the pinned versions.
+
+**Alternatives.** Building GCC 15 from source; a binary release of another toolchain; building the tests on
+Ubuntu 24.04.
+
+**Reason.** The limit says what the framework's authors test. The selected tests are assembly files, so the
+compiler only calls the assembler and the linker. A second toolchain would be a new dependency for no known
+gain. The assembler of Ubuntu 24.04 (2.42) has no `-march=help`, which the framework calls before it builds a
+test. A build in empty folders gave the same 85 programs, byte for byte in everything that is loaded.
+
+---
+
+## D-062: The list of compliance tests also names what is not tested
+
+**Decision.** `tb/act4/tests.txt` has every test of the selected suites: those that run, those that run but
+compare nothing on this core, and those that need a missing extension, with its name. The run fails on any
+difference from what was built. The report counts for each test the values compared with Sail, and how many of
+them are not zero.
+
+**Alternatives.** Comparing only the number of tests; listing only the tests that run.
+
+**Reason.** "All tests pass" says little if a change of the configuration can leave tests out, or if a test
+does nothing on this core. Seven tests are built although their whole body is switched off without supervisor
+mode. Marking them, and measuring that the mark is right, keeps them from being taken for evidence. When
+Phase 10 adds that mode, the marks no longer fit and the run fails until the list is corrected.

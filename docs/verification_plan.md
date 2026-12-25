@@ -30,7 +30,7 @@ Status values: **planned**, **in progress**, **done**, **gap** (documented, with
 | Lint and synthesizability | `verilator --lint-only -Wall` and Yosys on every module, also in the configurations of `rtl/configurations.txt` (`scripts/check_rtl.py`) | fast CI |
 | Block unit tests | cocotb + pytest, Python reference models, constrained-random stimulus | fast CI |
 | ISA tests | riscv-tests (`rv32ui`, `rv32um`, and the machine-mode `rv32mi` tests; M4: `rv32ua`, `rv32si`, and the `rv32mi` tests that need M4 features) in co-simulation | fast CI |
-| Compliance | riscv-arch-test through ACT4, Sail 0.16 reference | nightly |
+| Compliance | riscv-arch-test through ACT4, Sail 0.16 reference, in co-simulation | nightly, checkpoint |
 | Co-simulation | Verilator harness + Spike, every packet compared | fast CI (short), nightly (long) |
 | Random programs | in-house generator, written from the ISA manual | fast CI (a sample), nightly (the fixed list and new seeds), checkpoint |
 | Formal | riscv-formal (core), SymbiYosys (block invariants) | nightly |
@@ -213,7 +213,23 @@ pointers, handshakes) are added with each block and listed in its unit-test row.
 | RAND-1 | In-house generator | profiles: hazard-heavy, branch-heavy, memory-aliasing, trap-heavy, CSR, multiply and divide; a fixed list of seeds, and new seeds in every nightly run | at least 10 million retired instructions per core version match Spike on the fixed list, and at least 1 million for each profile; traps do not count | 3 (in-order), 5-7 | in progress: in-order core done (`reports/random_inorder.txt`, `tb/random/tests`) |
 | RAND-2 | riscv-dv pygen | default instruction streams | same as RAND-1 | 3 | gap: not used, because it pins packages that do not exist for Python 3.14 and is hardly maintained (decision D-053). There is no second generator; riscv-tests, ACT4 and riscv-formal are the independent sources |
 | RAND-3 | Replay | rerun a failing seed | identical failure | 3 | done (`scripts/random_programs.py --replay`, `tb/random/tests/test_random.py`) |
-| COMP-1 | ACT4 compliance | the `I`, `M`, `Zicsr` and `Zifencei` suites and the machine-mode tests, on every feature that ISA-1 to ISA-4 test with riscv-tests | all pass | 3 | planned |
+| COMP-1 | ACT4 compliance | the `I`, `M`, `Zicsr` and `Zifencei` suites and the machine-mode tests, on every feature that ISA-1 to ISA-4 test with riscv-tests | all pass | 3 | done: 85 of 85 tests (`reports/act4_inorder.txt`, `tb/act4`) |
+| COMP-2 | ACT4 interrupt tests | the `InterruptsSm` suite | all pass | 10 | planned: the core has no interrupt sources before that phase |
+
+**What COMP-1 covers.** The framework calls the machine-mode suites `Sm` and `Exceptions`. Every test runs
+in lockstep with Spike, and it compares its own results with those of the Sail model, so two references have
+to agree with the core. `tb/act4/tests.txt` lists each test of the six suites:
+- 85 tests are built and run. Eight of them compare no value on this core: `I-nop` has no result, and the
+  body of the other seven needs supervisor mode. Eight more, `Sm_mcsr_walk-02` to `-09`, compare only zeros,
+  because the suite hides the event registers with a mask of 0. They still have to run to the end in
+  lockstep.
+- 46 tests of `Sm` and `Exceptions` need an extension that the core does not have, and are not built.
+
+`tb/act4/tests` shows that each suite finds an error of the core with Spike turned off. The suites do not
+replace the other tests. With Spike off, a core whose FENCE.I does not fetch again passes all of them: the
+only FENCE.I test jumps to the new code, and a jump fetches again anyway. They also pass on the mutants
+`extra_csr_addresses`, `mtval_has_all_32_bits` and `minstret_counts_traps`. The directed programs find
+these four.
 
 ### 3.11 Mutation testing
 
