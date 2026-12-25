@@ -248,3 +248,20 @@ Each entry has:
   with an aligned one, which must pass. The assertion itself was correct. Commit `tests: require every
   assertion to be seen failing`.
 - **Regression test:** `tb/unit/port_sva`, and the check `assertions_tested` in `scripts/checkpoint.sh`.
+
+---
+
+## 13. The compliance framework could not be fetched on a new machine
+
+- **Symptom:** in an empty tools folder, `scripts/fetch_arch_test.sh` cloned riscv-arch-test and then refused
+  its own clone: "has local changes; refusing to switch commits". Every later run failed in the same way.
+- **How found:** a rehearsal of the CI job that builds the compliance tests, with an empty tools folder and
+  an empty home folder, before the job was pushed. On the development machine the checkout already
+  existed, so nothing showed there.
+- **Root cause:** the script clones without a checkout and then looks for local changes. Such a clone has no
+  index yet, and git reports every file of the branch as deleted. The script was like this from its first
+  version. Its tests used a stub instead of git, so no test made a real clone.
+- **Fix:** the script looks for changes only if the checkout has an index. Commit `scripts: fetch the
+  compliance framework on a new machine`.
+- **Regression test:** `arch_test_first_checkout` in `scripts/git_failure_tests.sh`, a checkpoint check: a first
+  fetch works, a second accepts the result, and a changed file is still refused. It fails with the old script.

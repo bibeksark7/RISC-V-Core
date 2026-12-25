@@ -154,6 +154,7 @@ arch_test_check_needs_git() {
     commit="$(pinned fetch_arch_test.sh ARCH_TEST_COMMIT)"
     dir="$(mktemp -d)"
     mkdir -p "$dir/tools/src/riscv-arch-test/.git"
+    : >"$dir/tools/src/riscv-arch-test/.git/index"
     for fails in none "rev-parse --show-toplevel" status "rev-parse HEAD"; do
         stub_git "$dir"
         want=fail
@@ -162,6 +163,20 @@ arch_test_check_needs_git() {
             expect_status "failing: $fails" "$want" "$SCRIPT_DIR/fetch_arch_test.sh" || rc=1
     done
     rm -r "$dir"
+    return "$rc"
+}
+
+# arch_test_first_checkout: fetch_arch_test.sh works on a machine without the checkout, accepts
+# its own result, and refuses it after a change. The source is the checkout of this machine.
+arch_test_first_checkout() {
+    local dir rc=0 url="$TOOLS_DIR/src/riscv-arch-test"
+    mkdir -p build
+    dir="$(mktemp -d "$PWD/build/fetch.XXXXXX")" # on the disk of the checkout, so git links the objects
+    ARCH_TEST_URL="$url" TOOLS_DIR="$dir" expect_status "no checkout yet" ok "$SCRIPT_DIR/fetch_arch_test.sh" || rc=1
+    ARCH_TEST_URL="$url" TOOLS_DIR="$dir" expect_status "checkout complete" ok "$SCRIPT_DIR/fetch_arch_test.sh" || rc=1
+    echo change >>"$dir/src/riscv-arch-test/README.md" || rc=1
+    ARCH_TEST_URL="$url" TOOLS_DIR="$dir" expect_status "changed file" fail "$SCRIPT_DIR/fetch_arch_test.sh" || rc=1
+    rm -rf "$dir"
     return "$rc"
 }
 

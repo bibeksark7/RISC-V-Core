@@ -9,7 +9,8 @@
 # Usage: scripts/fetch_arch_test.sh        prints the checkout path on success
 set -euo pipefail
 
-ARCH_TEST_URL="https://github.com/riscv-non-isa/riscv-arch-test.git"
+# Another URL is only for tests: the commit decides what is checked out.
+ARCH_TEST_URL="${ARCH_TEST_URL:-https://github.com/riscv-non-isa/riscv-arch-test.git}"
 # act4 branch, 2026-11-30. Expects Sail 0.16.
 ARCH_TEST_COMMIT="839fb90cfabd1fca46833a3bc0c80f961988593d"
 
@@ -37,10 +38,13 @@ fi
 git -C "$DEST" cat-file -e "${ARCH_TEST_COMMIT}^{commit}" ||
     die "pinned commit $ARCH_TEST_COMMIT not found upstream"
 
-changes="$(git -C "$DEST" status --porcelain --untracked-files=no)" ||
-    die "git status failed in $DEST"
-if [[ -n "$changes" ]]; then
-    die "$DEST has local changes; refusing to switch commits"
+# A clone without a checkout has no index yet, and git would call every file deleted.
+if [[ -e "$DEST/.git/index" ]]; then
+    changes="$(git -C "$DEST" status --porcelain --untracked-files=no)" ||
+        die "git status failed in $DEST"
+    if [[ -n "$changes" ]]; then
+        die "$DEST has local changes; refusing to switch commits"
+    fi
 fi
 
 git -C "$DEST" -c advice.detachedHead=false checkout --quiet "$ARCH_TEST_COMMIT"

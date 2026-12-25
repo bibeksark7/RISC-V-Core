@@ -396,6 +396,7 @@ phase0() {
     check "Spike source tree check fails when git fails" spike_tree_check_needs_git
     check "Verilator source tree check fails when git fails" verilator_tree_check_needs_git
     check "riscv-arch-test checkout check fails when git fails" arch_test_check_needs_git
+    check "riscv-arch-test fetch works without a checkout" arch_test_first_checkout
     check "version report marks submodules as MISSING when git fails" version_report_needs_git
     check "riscv-arch-test checked out at pinned commit" "$SCRIPT_DIR/fetch_arch_test.sh"
     check "ACT4 framework installed" act4_runs
