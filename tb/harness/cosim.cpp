@@ -118,15 +118,6 @@ void Cosim::sync(const char *rule, const RvfiPacket &core, const std::string &ta
     sync_counts_[rule]++;
 }
 
-void Cosim::remember(const RvfiPacket &core, const RvfiPacket &spike) {
-    core_history_.push_back(format_packet(core));
-    spike_history_.push_back(format_packet(spike));
-    if (core_history_.size() > HISTORY) {
-        core_history_.pop_front();
-        spike_history_.pop_front();
-    }
-}
-
 bool Cosim::check(const RvfiPacket &core) {
     RvfiPacket exp;  // what Spike reports for this instruction
     exp.channel = core.channel;
@@ -315,8 +306,12 @@ bool Cosim::check(const RvfiPacket &core) {
         cmp(n + ".wdata" + rule_w, c.wdata & e.wmask, e.wdata & e.wmask, digits);
     }
 
-    remember(core, exp);
+    history_.emplace_back(core, exp);
+    if (history_.size() > HISTORY) {
+        history_.pop_front();
+    }
     compared_++;
+    traps_ += exp.trap ? 1 : 0;
     if (diffs.empty()) {
         return true;
     }
@@ -325,13 +320,14 @@ bool Cosim::check(const RvfiPacket &core) {
     for (const std::string &d : diffs) {
         report_.push_back("  " + d);
     }
-    report_.push_back("last " + std::to_string(core_history_.size()) + " packets, core:");
-    for (const std::string &l : core_history_) {
-        report_.push_back("  " + l);
+    const std::string last = "last " + std::to_string(history_.size()) + " packets, ";
+    report_.push_back(last + "core:");
+    for (const auto &[c, s] : history_) {
+        report_.push_back("  " + format_packet(c));
     }
-    report_.push_back("last " + std::to_string(spike_history_.size()) + " packets, spike:");
-    for (const std::string &l : spike_history_) {
-        report_.push_back("  " + l);
+    report_.push_back(last + "spike:");
+    for (const auto &[c, s] : history_) {
+        report_.push_back("  " + format_packet(s));
     }
     return false;
 }

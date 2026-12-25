@@ -840,7 +840,8 @@ simulator prints its own message for a failed assertion on standard output.
 **Output.** The program's console output goes to standard output. Harness messages go to
 standard error, each line starting with `harness:`: one `SYNC` line per override (section
 11.3), the mismatch report, memory port statistics, a co-simulation summary (packets compared,
-overrides per rule) and the result line.
+overrides per rule, and how many of the packets are retired instructions and how many are traps) and
+the result line.
 
 **Mismatch report.** The first packet with a difference stops the run. The report names the
 packet (`MISMATCH at #<order> ch<channel> pc=<pc>`), lists every differing field as

@@ -82,11 +82,10 @@ void RvfiStream::cycle(uint64_t cycle, unsigned valid_bits, unsigned nret, const
                                   std::to_string(next_order_));
         }
         next_order_++;
-        const std::string line = format_packet(p);
         if (history_.size() < HISTORY) {
-            history_.push_back(line);
+            history_.push_back(p);
         } else {
-            history_[history_pos_] = line;
+            history_[history_pos_] = p;
             history_pos_ = (history_pos_ + 1) % HISTORY;
         }
     }
@@ -95,7 +94,7 @@ void RvfiStream::cycle(uint64_t cycle, unsigned valid_bits, unsigned nret, const
 std::vector<std::string> RvfiStream::history() const {
     std::vector<std::string> out;
     for (size_t i = 0; i < history_.size(); i++) {
-        out.push_back(history_[(history_pos_ + i) % history_.size()]);
+        out.push_back(format_packet(history_[(history_pos_ + i) % history_.size()]));
     }
     return out;
 }

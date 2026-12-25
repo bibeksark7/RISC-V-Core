@@ -28,6 +28,7 @@
 #include <ostream>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "rvfi.h"
@@ -51,7 +52,10 @@ class Cosim {
     // both traces. Empty while everything matches.
     const std::vector<std::string> &report() const { return report_; }
 
+    // Packets compared, and how many of them are traps: those instructions did
+    // not retire.
     uint64_t compared() const { return compared_; }
+    uint64_t traps() const { return traps_; }
     const std::map<std::string, uint64_t> &sync_counts() const { return sync_counts_; }
 
     static const std::vector<std::string> &rules();
@@ -60,15 +64,15 @@ class Cosim {
     bool enabled(const char *rule) const { return opt_.disabled_rules.count(rule) == 0; }
     void sync(const char *rule, const RvfiPacket &core, const std::string &target, uint64_t core_value,
               uint64_t spike_value, unsigned digits);
-    void remember(const RvfiPacket &core, const RvfiPacket &spike);
 
     SpikeModel &spike_;
     CosimOptions opt_;
     std::ostream &log_;
     uint64_t compared_ = 0;
+    uint64_t traps_ = 0;
     std::map<std::string, uint64_t> sync_counts_;
     static constexpr size_t HISTORY = 32;
-    std::deque<std::string> core_history_, spike_history_;
+    std::deque<std::pair<RvfiPacket, RvfiPacket>> history_;  // the core's and Spike's
     std::vector<std::string> report_;
 };
 

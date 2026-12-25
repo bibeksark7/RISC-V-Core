@@ -523,7 +523,8 @@ int run(const Options &opt, int argc, char **argv) {
         for (const auto &[rule, n] : cosim->sync_counts()) {
             std::cerr << " " << rule << "=" << n;
         }
-        std::cerr << "\n";
+        std::cerr << "\nharness: cosim compared " << cosim->compared() - cosim->traps() << " retired instructions and "
+                  << cosim->traps() << " trap packets\n";
     } else {
         std::cerr << "harness: cosim off\n";
     }

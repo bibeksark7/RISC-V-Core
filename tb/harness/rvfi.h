@@ -75,7 +75,7 @@ class RvfiStream {
   private:
     static constexpr size_t HISTORY = 32;
     uint64_t next_order_ = 0;
-    std::vector<std::string> history_;
+    std::vector<RvfiPacket> history_;
     size_t history_pos_ = 0;
 };
 
