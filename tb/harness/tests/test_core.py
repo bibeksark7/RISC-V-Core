@@ -393,6 +393,7 @@ CAUGHT = [
     ("region_one_byte_too_long", "pma_bounds", "error", "dmem: cycle"),
     ("fetch_not_checked", "pma_bounds", "error", "bus error: fetch block at 0x81000000"),
     ("store_not_checked", "pma_bounds", "error", "bus error: access at 0x7ffffffc"),
+    ("byte_store_wrong_on_lane_3", "rv32ui-p-sb", "mismatch", "rd_wdata: core"),
 ]
 # The delays that show the error, if not the default ones.
 DELAYS = {

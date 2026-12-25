@@ -8,6 +8,7 @@ cannot silently disappear when the RTL changes.
 
 import os
 import shutil
+from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -282,6 +283,13 @@ MUTANTS = [
         "ex_q.dec.cls == CLASS_STORE && (ex_misaligned || !ex_attr[1])",
         "ex_q.dec.cls == CLASS_STORE && ex_misaligned",
     ),
+    # The RVFI port reports the right data, so only a later load of the byte shows it.
+    Mutant(
+        "byte_store_wrong_on_lane_3",
+        "common/store_align.sv",
+        "o_wdata = {4{i_data[7:0]}};",
+        "o_wdata = {i_data[15:8], {3{i_data[7:0]}}};",
+    ),
 ]
 
 
@@ -315,7 +323,11 @@ def build(m: Mutant) -> None:
     assert r.returncode == 0, f"{m.name} does not build:\n{r.stdout[-3000:]}{r.stderr[-3000:]}"
 
 
-def build_mutants() -> dict[str, Mutant]:
+def build_mutants(names: Iterable[str] | None = None) -> dict[str, Mutant]:
+    """Build the mutants with these names, or all of them."""
+    wanted = {m.name: m for m in MUTANTS}
+    if names is not None:
+        wanted = {name: wanted[name] for name in names}
     with ThreadPoolExecutor(max_workers=int(os.environ.get("JOBS", "2"))) as pool:
-        list(pool.map(build, MUTANTS))
-    return {m.name: m for m in MUTANTS}
+        list(pool.map(build, wanted.values()))
+    return wanted
