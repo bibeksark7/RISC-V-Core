@@ -1,8 +1,8 @@
 # The checks of every push, used by both the ci and the full workflow, so that
 # full always runs everything ci runs. It has no triggers or concurrency group
 # of its own: a group here would make the two workflows cancel each other.
-# Grows phase by phase: RTL lint, unit tests, ISA tests, short co-simulation, a
-# sample of the formal checks.
+# Grows phase by phase: RTL lint, unit tests, ISA tests, short co-simulation, samples
+# of the formal checks and of the random programs.
 name: checks
 
 on:
@@ -136,6 +136,10 @@ jobs:
 
       - name: Harness and lockstep checker tests
         run: make -C tb/harness test PYTHON=python
+
+      # The whole list of seeds runs in the full workflow.
+      - name: Random programs, a sample
+        run: python scripts/random_programs.py --sample 1
 
       - name: Injected-error results
         if: always()

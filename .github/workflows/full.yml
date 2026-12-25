@@ -1,6 +1,6 @@
 # Full regression, every night and by hand.
 # Runs every check of the ci workflow (checks.yml), then the long ones. Grows phase by
-# phase: compliance, random-program seed sweeps, benchmarks. Checkpoints require this
+# phase: formal checks, random programs, coverage, compliance, benchmarks. Checkpoints require this
 # workflow to be green for HEAD.
 name: full
 
@@ -103,3 +103,84 @@ jobs:
 
       - name: The formal checks of this share, with depth guards and mutants
         run: python scripts/formal_checks.py --jobs 2 --share ${{ matrix.share }}/${{ strategy.job-total }}
+
+  # The fixed list of random programs, new ones from the number of this run, and the
+  # functional coverage. A new seed that fails is added to tb/random/seeds.txt.
+  random:
+    name: random programs and coverage
+    needs: needed
+    if: needs.needed.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      TOOLS_DIR: /home/runner/tools
+      JOBS: 4
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install Python packages
+        run: python -m pip install -r requirements.txt
+
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf \
+            device-tree-compiler libboost-regex-dev libboost-system-dev \
+            autoconf flex bison libfl2 libfl-dev zlib1g-dev help2man
+
+      # The same caches as in checks.yml.
+      - name: Runner image
+        id: image
+        run: |
+          test -n "${ImageOS:-}" || { echo "ImageOS is not set" >&2; exit 1; }
+          echo "os=$ImageOS" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Verilator
+        id: cache-verilator
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.TOOLS_DIR }}/verilator
+          key: verilator-${{ runner.os }}-${{ steps.image.outputs.os }}-${{ hashFiles('scripts/build_verilator.sh') }}
+
+      - name: Cache Spike
+        id: cache-spike
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.TOOLS_DIR }}/spike
+          key: spike-${{ runner.os }}-${{ steps.image.outputs.os }}-${{ hashFiles('scripts/build_spike.sh') }}
+
+      - name: Build Verilator (pinned release)
+        run: scripts/build_verilator.sh
+
+      - name: Build Spike (pinned commit)
+        run: scripts/build_spike.sh
+
+      - name: Tool paths
+        run: |
+          echo "$TOOLS_DIR/verilator/bin" >> "$GITHUB_PATH"
+          echo "$TOOLS_DIR/spike/bin" >> "$GITHUB_PATH"
+
+      - name: Build the harness
+        run: make -s -C tb/harness JOBS=2 all coverage
+
+      - name: Random programs, the fixed list and new seeds
+        run: python scripts/random_programs.py --new-seeds ${{ github.run_number }}
+
+      - name: Functional coverage
+        if: always()
+        run: python scripts/coverage.py
+
+      - name: Tests of the sweep and of the coverage check
+        if: always()
+        run: python -m pytest -q -p no:cacheprovider tb/random/tests

@@ -362,6 +362,27 @@ formal_tests() {
     "$PROJECT_VENV/bin/python" -m pytest -q -p no:cacheprovider tb/formal/tests
 }
 
+# random_report_current: running the fixed list of random programs again gives the
+# committed report. The runner fails if a program does not pass, or if fewer
+# instructions were compared than the plan requires (RAND-1).
+random_report_current() {
+    local now
+    now="$("$PROJECT_VENV/bin/python" scripts/random_programs.py --report)" || { tail -n 20 <<<"$now"; return 1; }
+    diff -u reports/random_inorder.txt - <<<"$now"
+}
+
+# coverage_report_current: measuring the coverage again gives the committed report. The
+# script fails if a goal is not met or if the two counts differ (COV-1).
+coverage_report_current() {
+    local now
+    now="$("$PROJECT_VENV/bin/python" scripts/coverage.py --report)" || { grep '^BAD' <<<"$now"; return 1; }
+    diff -u reports/coverage_inorder.txt - <<<"$now"
+}
+
+random_tests() {
+    "$PROJECT_VENV/bin/python" -m pytest -q -p no:cacheprovider tb/random/tests
+}
+
 # ----------------------------------------------------------------- phases
 
 phase0() {
@@ -417,12 +438,15 @@ phase2() {
 }
 
 # Phase 3 repeats every phase 2 check, then adds its own. It is not complete: the
-# checks of random programs, compliance, coverage and mutants come with them, and
-# until then the last check fails.
+# checks of compliance, code coverage and mutants come with them, and until then the
+# last check fails.
 phase3() {
     phase2
     check "every formal check passes and finds its mutant, for the current sources" formal_report_current
     check "formal runner reports every kind of worthless check" formal_tests
+    check "random programs of the fixed list pass, report reproducible" random_report_current
+    check "every coverage goal is met, report reproducible" coverage_report_current
+    check "random programs find errors, worthless sweeps and coverage fail" random_tests
     check "rule for closed rows of the verification plan is tested" rows_closed_tested
     check "every phase 3 row of the verification plan is closed" rows_closed 3
 }
