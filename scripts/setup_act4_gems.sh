@@ -9,6 +9,7 @@
 # The gems are then installed from these files without network access: every
 # connection goes to a proxy that does not exist. The udb installer finds the
 # programs in place; if one is missing, it cannot download it and fails.
+# Bundler comes from the lock file in the same way if this version is not installed.
 #
 # Usage: scripts/setup_act4_gems.sh        prints the gem folder on success
 set -euo pipefail
@@ -82,6 +83,15 @@ while read -r sha256 file; do
     [[ "$sha256" =~ ^[0-9a-f]{64}$ ]] || die "no sha256 for $file in $lock"
     fetch "$sha256" "https://rubygems.org/downloads/$file.gem" "$TOOLS_DIR/act4-cache/gems/$file.gem"
 done <<<"$gems"
+
+# Bundler itself, on a machine that does not have the version of the lock file (CI).
+read -r version sha256 < <(sed -n 's/^  bundler (\([0-9.]*\)) sha256=\([0-9a-f]\{64\}\)$/\1 \2/p' "$lock") ||
+    die "no sha256 for bundler in $lock"
+if ! gem list --installed --exact bundler --version "$version" >/dev/null; then
+    file="$TOOLS_DIR/act4-cache/bundler-$version.gem"
+    fetch "$sha256" "https://rubygems.org/downloads/bundler-$version.gem" "$file"
+    gem install --local --user-install --no-document "$file" >&2
+fi
 
 act4_offline
 bundle install --local >&2 || die "bundle install failed"

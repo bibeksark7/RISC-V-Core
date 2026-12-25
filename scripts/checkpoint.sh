@@ -162,21 +162,21 @@ riscv_tests_report_current() {
     diff -u reports/riscv_tests_spike.txt - <<<"$now"
 }
 
-# yosys_checksum_checked: fetch_yosys.sh rejects a download with the wrong
-# checksum. A stub curl writes a junk file instead of the archive (no
-# network); the script must exit 1 for that reason, install nothing and
+# archive_checksum_checked <script>: a script that installs a tool from a pinned archive
+# rejects a download with the wrong checksum. A stub curl writes a junk file instead of the
+# archive (no network); the script must exit 1 for that reason, install nothing and
 # remove its temporary folder.
-yosys_checksum_checked() {
+archive_checksum_checked() {
     local dir rc=0 out status=0
     dir="$(mktemp -d)"
     # shellcheck disable=SC2016 # the stub expands these, not this script
     stub_command "$dir/curl" 'while [[ "$1" != --output ]]; do shift; done; echo junk >"$2"; echo "stub curl: wrote junk"'
-    out="$(TOOLS_DIR="$dir/tools" PATH="$dir:$PATH" "$SCRIPT_DIR/fetch_yosys.sh" 2>&1)" || status=$?
+    out="$(TOOLS_DIR="$dir/tools" PATH="$dir:$PATH" "$SCRIPT_DIR/$1.sh" 2>&1)" || status=$?
     echo "$out"
     echo "exit status $status; left in the tools folder: $(find "$dir/tools" -mindepth 1 | paste -sd' ')"
     [[ "$status" -eq 1 ]] || rc=1
     grep -q "stub curl: wrote junk" <<<"$out" || rc=1
-    grep -q "fetch_yosys: wrong checksum" <<<"$out" || rc=1
+    grep -q "$1: wrong checksum" <<<"$out" || rc=1
     [[ -d "$dir/tools" && -z "$(find "$dir/tools" -mindepth 1)" ]] || rc=1
     rm -r "$dir"
     return "$rc"
@@ -418,7 +418,8 @@ phase1() {
     check "harness builds and its tests pass" harness_tests
     check "lockstep checker catches injected mismatches" lockstep_checker_tested
     check "riscv-tests give the listed results on Spike alone" riscv_tests_report_current
-    check "Yosys installer rejects a wrong checksum" yosys_checksum_checked
+    check "Yosys installer rejects a wrong checksum" archive_checksum_checked fetch_yosys
+    check "Sail installer rejects a wrong checksum" archive_checksum_checked fetch_sail
     check "ACT4 gem setup rejects a wrong checksum" act4_checksum_checked
     check "ACT4 gems never download a program themselves" act4_gems_offline
     check "RTL passes lint and synthesis checks" rtl_checks
