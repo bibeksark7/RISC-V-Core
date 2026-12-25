@@ -2,6 +2,7 @@
 #
 #   make -C tb/harness              build every harness variant and the memory model
 #                                   unit test
+#   make -C tb/harness coverage     build the variants that count functional coverage
 #   make -C tb/harness lint         lint the simulation top with the core of each variant
 #   make -C tb/harness test         build, then run the harness tests (pytest)
 #   make -C tb/harness spike_exec   build the program that runs single
@@ -9,7 +10,7 @@
 #
 # Each harness variant is $(BUILD)/<variant>/Vtb. The C++ files that do not
 # depend on the variant are compiled once, into $(OBJ). RAM_BYTES is the
-# RAM size of the build (spec 11.5). VARIANTS lists the variants and RTL is the
+# RAM size of the build (spec 11.5). VARIANTS and COV_VARIANTS list the variants. RTL is the
 # folder with the core's sources; the mutant tests (tests/test_core.py) build one
 # variant from a changed copy of it into another BUILD folder.
 # COPT replaces the compiler's optimization of the simulated core; the mutants, which
@@ -42,6 +43,10 @@ SRCS_inorder_core := $(addprefix $(RTL)/,common/core_pkg.sv common/alu.sv common
     inorder/inorder_core.sv) $(addprefix ../sva/,fetch_sva.sv bind_fetch_unit.sv dmem_sva.sv \
     inorder_sva.sv bind_inorder_core.sv)
 
+# Coverage: the bins on the RVFI port, for every core, and those inside each core.
+COV_SRCS         := $(addprefix ../cov/,cov_pkg.sv rvfi_cov.sv bind_rvfi_cov.sv)
+COV_inorder_core := $(addprefix ../cov/,inorder_cov.sv bind_inorder_cov.sv)
+
 # Reuses compiled objects of Verilator's runtime, which are most of a build.
 export OBJCACHE := $(ROOT)/tb/unit/cached_compile.sh
 export UNIT_OBJECT_CACHE ?= $(ROOT)/build/harness/object_cache
@@ -63,10 +68,12 @@ SPIKE_LIBS   := -L$(SPIKE_DIR)/lib -Wl,-rpath,$(SPIKE_DIR)/lib -lriscv -lfesvr -
 # variant name, core, NRET, FETCH_WIDTH, whether the core has a PMA table, which
 # fixes its RAM size (pma) or not (nopma), and whether it is built with its RVFI
 # port (rvfi) or with RVFI_EN = 0 (norvfi). stub-fixed-ram is the stub core
-# built as if it had a PMA table, to test the harness's RAM size check.
+# built as if it had a PMA table, to test the harness's RAM size check. A last field "cov"
+# adds functional coverage, which makes a run slower.
 VARIANTS ?= stub-nret1:stub_core:1:1:nopma:rvfi stub-nret2:stub_core:2:2:nopma:rvfi \
     stub-fixed-ram:stub_core:1:1:pma:rvfi \
     inorder:inorder_core:1:1:pma:rvfi inorder-norvfi:inorder_core:1:1:pma:norvfi
+COV_VARIANTS ?= inorder-cov:inorder_core:1:1:pma:rvfi:cov
 
 name   = $(word 1,$(subst :, ,$(1)))
 core   = $(word 2,$(subst :, ,$(1)))
@@ -74,16 +81,20 @@ nret   = $(word 3,$(subst :, ,$(1)))
 fw     = $(word 4,$(subst :, ,$(1)))
 pma    = $(filter pma,$(word 5,$(subst :, ,$(1))))
 norvfi = $(filter norvfi,$(word 6,$(subst :, ,$(1))))
-srcs   = $(SRCS_$(call core,$(1)))
+cov    = $(filter cov,$(word 7,$(subst :, ,$(1))))
+srcs   = $(SRCS_$(call core,$(1))) $(if $(call cov,$(1)),$(COV_SRCS) $(COV_$(call core,$(1))))
 
 # Verilator options that select the core and its parameters for a variant.
 vopts = --top-module tb_top -GNRET=$(call nret,$(1)) -GFETCH_WIDTH=$(call fw,$(1)) \
     -GRAM_BYTES=$(RAM_BYTES) +define+CORE_MODULE=$(call core,$(1)) \
     $(if $(call pma,$(1)),+define+CORE_HAS_PMA) \
-    $(if $(call norvfi,$(1)),+define+CORE_HAS_RVFI_EN -GRVFI_EN=0)
+    $(if $(call norvfi,$(1)),+define+CORE_HAS_RVFI_EN -GRVFI_EN=0) \
+    $(if $(call cov,$(1)),--coverage-user)
 
-.PHONY: all lint test clean spike_exec
+.PHONY: all coverage lint test clean spike_exec
 all: $(foreach v,$(VARIANTS),$(BUILD)/$(call name,$(v))/Vtb) $(BUILD)/test_mem_port
+
+coverage: $(foreach v,$(COV_VARIANTS),$(BUILD)/$(call name,$(v))/Vtb)
 
 $(OBJ)/%.o: %.cpp $(HARNESS_HDRS) Makefile
 	mkdir -p $(@D)
@@ -98,7 +109,7 @@ $(BUILD)/$(call name,$(1))/Vtb: main.cpp $(HARNESS_HDRS) $(SHARED_OBJS) tb_top.s
 	    -LDFLAGS "$(SPIKE_LIBS)" $(if $(COPT),-MAKEFLAGS "OPT_FAST=$(COPT) OPT_SLOW=$(COPT)") \
 	    tb_top.sv $(call srcs,$(1)) $(SVA_SRCS) $(CURDIR)/main.cpp $(SHARED_OBJS)
 endef
-$(foreach v,$(VARIANTS),$(eval $(call variant_rule,$(v))))
+$(foreach v,$(VARIANTS) $(COV_VARIANTS),$(eval $(call variant_rule,$(v))))
 
 $(BUILD)/test_mem_port: test_mem_port.cpp mem_port.cpp memory.cpp mem_port.h memory.h Makefile
 	mkdir -p $(BUILD)
@@ -109,7 +120,7 @@ $(BUILD)/spike_exec: $(OBJ)/spike_exec.o $(OBJ)/spike_model.o $(OBJ)/memory.o
 	$(CXX) -o $@ $^ $(SPIKE_LIBS)
 
 lint:
-	$(foreach v,$(VARIANTS),$(VERILATOR) --lint-only -Wall $(call vopts,$(v)) \
+	$(foreach v,$(VARIANTS) $(COV_VARIANTS),$(VERILATOR) --lint-only -Wall $(call vopts,$(v)) \
 	    tb_top.sv $(call srcs,$(v)) $(SVA_SRCS) &&) true
 
 test: all

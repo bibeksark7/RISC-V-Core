@@ -810,6 +810,7 @@ simulation.
 | Option | Default | Meaning |
 |---|---|---|
 | `--trace FILE` | none | write every RVFI packet to FILE (format below) |
+| `--coverage FILE` | none | write the functional coverage counts to FILE at the end of the run. Only for a build with coverage (`make -C tb/harness coverage`); an error for any other |
 | `--max-cycles N` | 1000000 | cycle limit; reaching it ends the run with status 2 |
 | `--seed N` | 1 | seed of the memory models' random ready and latency |
 | `--ram-bytes N` | the build's `RAM_BYTES` (16 MiB) | RAM size of the memory model and of Spike; a multiple of 4096 with co-simulation. A core with a PMA table has its RAM size fixed when it is built, so for such a build any other value is an error (decision D-033). The stub core has no PMA table and accepts any size |

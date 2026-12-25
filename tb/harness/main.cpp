@@ -44,6 +44,9 @@
 #include "signals.h"
 #include "spike_model.h"
 #include "verilated.h"
+#if VM_COVERAGE
+#include "verilated_cov.h"
+#endif
 
 #ifndef HARNESS_NRET
 #error "HARNESS_NRET must match the NRET parameter of the build"
@@ -70,6 +73,8 @@ constexpr bool FIXED_RAM = false;
 #endif
 // Without an RVFI port there are no packets to compare or to trace (spec 11.5).
 constexpr bool HAS_RVFI = HARNESS_RVFI != 0;
+// Set by Verilator for a build with coverage (tb/cov).
+constexpr bool HAS_COVERAGE = VM_COVERAGE != 0;
 constexpr uint32_t RESET_PC = 0x80000000u;
 constexpr unsigned RESET_CYCLES = 4;
 // Longest wait for the packet of the exit store after its write (spec 6).
@@ -80,6 +85,7 @@ enum Status { PASS = 0, FAIL = 1, TIMEOUT = 2, ERROR = 3, MISMATCH = 4, ASSERTIO
 struct Options {
     std::string elf;
     std::string trace;
+    std::string coverage;
     uint64_t max_cycles = 1000000;
     uint64_t seed = 1;
     uint32_t ram_bytes = BUILD_RAM_BYTES;
@@ -98,6 +104,7 @@ void usage() {
               << BUILD_RAM_BYTES << " bytes" << (FIXED_RAM ? ", fixed" : "")
               << ")\n"
                  "  --trace FILE          write every RVFI packet to FILE\n"
+                 "  --coverage FILE       write the coverage counts to FILE; needs a coverage build\n"
                  "  --max-cycles N        cycle limit (default 1000000)\n"
                  "  --seed N              seed for the memory models (default 1)\n"
                  "  --ram-bytes N         RAM size (default: that of the build)\n"
@@ -162,6 +169,8 @@ Options parse_args(int argc, char **argv) {
         };
         if (a == "--trace") {
             o.trace = value();
+        } else if (a == "--coverage") {
+            o.coverage = value();
         } else if (a == "--max-cycles") {
             o.max_cycles = parse_u64(a, value());
         } else if (a == "--seed") {
@@ -229,6 +238,9 @@ Options parse_args(int argc, char **argv) {
     }
     if (!HAS_RVFI && (o.cosim || !o.trace.empty())) {
         bad_option("this build has no RVFI port (RVFI_EN = 0); run it with --no-cosim and without --trace");
+    }
+    if (!HAS_COVERAGE && !o.coverage.empty()) {
+        bad_option("--coverage needs a build with coverage (make -C tb/harness coverage)");
     }
     if (o.cosim && o.ram_bytes % 4096 != 0) {
         bad_option("--ram-bytes must be a multiple of 4096 with co-simulation (Spike's page size)");
@@ -515,6 +527,11 @@ int run(const Options &opt, int argc, char **argv) {
         }
     }
     top->final();
+#if VM_COVERAGE
+    if (!opt.coverage.empty()) {
+        ctx->coveragep()->write(opt.coverage);
+    }
+#endif
 
     print_port_stats("imem", imem);
     print_port_stats("dmem", dmem);

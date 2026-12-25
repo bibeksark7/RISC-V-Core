@@ -379,6 +379,13 @@ def test_bad_options_rejected(stub_programs, args):
     assert "harness: ERROR" in r.stderr
 
 
+def test_coverage_needs_a_coverage_build(stub_programs, tmp_path):
+    r = run([vtb(1), "--coverage", tmp_path / "coverage.dat", stub_programs["pass"].elf])
+    assert r.returncode == STATUS["error"]
+    assert "--coverage needs a build with coverage" in r.stderr
+    assert not (tmp_path / "coverage.dat").exists()
+
+
 def test_missing_program_rejected():
     r = run([vtb(1)])
     assert r.returncode == STATUS["error"]
