@@ -17,7 +17,8 @@
  *        cycles <= stalls + retired + 2 x restarts. A stall that is not counted
  *        breaks this;
  *      - load-use stalls: at most one for each load with a dependent next to it,
- *        some over a long section of these, none without loads;
+ *        some over a long section of these, none without loads, and none for a load
+ *        into x0;
  *      - multiply/divide stalls: some for each divide, none without one;
  *      - fetch stalls: some for taken branches.
  *    The second bound is for a core that starts one instruction per cycle.
@@ -338,6 +339,20 @@
     DIFFERENCES 230
     CHECK(232, a3, 0)
     CHECK(233, a4, 0)
+
+    /* Loads into x0 next to instructions that read x0: nothing depends on them. */
+    READ_BEFORE
+    li      s10, 200
+1:  lw      x0, 0(t0)
+    addi    t3, x0, 1
+    lw      x0, 4(t0)
+    add     t3, t3, x0
+    addi    s10, s10, -1
+    bnez    s10, 1b
+    READ_AFTER
+    DIFFERENCES 234
+    CHECK(236, a3, 0)
+    CHECK(237, a4, 0)
 
     /* Divides and multiplies: at least one cycle for each. */
     READ_BEFORE

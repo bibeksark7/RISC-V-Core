@@ -173,3 +173,21 @@ async def flush_drops_operations(dut):
     dut._log.info(
         f"RESULT {b.stats['flushes']} flushes dropped {b.stats['flushed operations']} operations"
     )
+
+
+@cocotb.test()
+async def result_held_for_longer_than_a_divide(dut):
+    """The first result waits while a second operation could run to its end behind it.
+    Neither may be lost, change, or come out first."""
+    b = Bench(dut)
+    await b.start()
+    pairs = list(product(OPS, OPS))
+    for first, second in pairs:
+        waiting = [(first, random_operand(), random_operand())]
+        waiting += [(second, random_operand(), random_operand())]
+        for _ in range(80):  # more than the latencies of both together
+            if await b.step(waiting[0] if waiting else None, ready=False):
+                waiting.pop(0)
+        assert len(waiting) < 2, "no operation accepted"
+        await issue_all(b, waiting, valid=1.0, ready=1.0)
+    dut._log.info(f"RESULT {len(pairs)} pairs of operations with the first result held back")

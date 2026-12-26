@@ -29,16 +29,23 @@ ERRORS = [
         "if (rst || i_flush) div_busy_q <= 1'b0;",
         "if (rst) div_busy_q <= 1'b0;",
     ),
+    RtlError(
+        "divide_starts_behind_a_multiply",
+        RTL,
+        "assign div_ready  = !div_busy_q && mul_valid_q == '0;",
+        "assign div_ready  = !div_busy_q;",
+        "a result changed or vanished before it was taken",
+    ),
 ]
 
 
 def test_muldiv():
-    assert run_block(MULDIV, "cocotb_muldiv") == 4
+    assert run_block(MULDIV, "cocotb_muldiv") == 5
 
 
 def test_muldiv_altops(monkeypatch):
     monkeypatch.setenv("MULDIV_ALTOPS", "1")
-    assert run_block(ALTOPS, "cocotb_muldiv") == 4
+    assert run_block(ALTOPS, "cocotb_muldiv") == 5
 
 
 @pytest.mark.parametrize("error", ERRORS, ids=lambda e: e.name)
