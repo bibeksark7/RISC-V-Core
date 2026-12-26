@@ -265,3 +265,21 @@ Each entry has:
   compliance framework on a new machine`.
 - **Regression test:** `arch_test_first_checkout` in `scripts/git_failure_tests.sh`, a checkpoint check: a first
   fetch works, a second accepts the result, and a changed file is still refused. It fails with the old script.
+
+---
+
+## 14. The coverage build of the harness did not link without optimization
+
+- **Symptom:** `make -C tb/harness coverage COPT=-O0` stopped at the link step with undefined references to
+  Spike's functions, such as `processor_t::put_csr`. All other builds linked.
+- **How found:** a new test builds a wrong coverage model with `-O0`, as the mutants do. Nobody had built the
+  coverage variant in that way before.
+- **Root cause:** Verilator puts the libraries in front of the harness's own object files, and Ubuntu's linker
+  drops a shared library that nothing before it needs. The optimized builds were saved by chance: their
+  simulation code leaves a few functions of the C++ library undefined that Spike's library also exports. Without
+  optimization this build has its own copies of them, so Spike's library was dropped before the object files
+  that call it.
+- **Fix:** the harness links Spike with `--no-as-needed`, which keeps the libraries in any order. Commit `tests:
+  count bins inside the core a second time where possible`.
+- **Regression test:** `test_wrong_coverage_model_is_found` in `tb/random/tests/test_coverage.py` builds the
+  variant with `-O0`. Linking the same objects without the option fails with 16 undefined references.
