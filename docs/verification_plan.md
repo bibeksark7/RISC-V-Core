@@ -278,7 +278,9 @@ of the bins below unless a bin is shown to be unreachable, which is recorded wit
 
 Verilator line and toggle coverage is reported per block. Uncovered lines are reviewed, then
 either covered by a new test or explained in the report. `scripts/code_coverage.py` measures it, and
-`tb/cov/code_goals.py` has the explanations. An explanation for a line that is covered is an error.
+`tb/cov/code_goals.py` has the explanations. An explanation for a line that is covered is an error. That
+Verilator does not count a `case` item that returns is checked with a small module
+(`tb/cov/tests/test_verilator_return.py`).
 
 | ID | Goal | Method | Pass criterion | Phase | Status |
 |---|---|---|---|---|---|

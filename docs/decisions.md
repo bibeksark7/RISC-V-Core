@@ -1216,6 +1216,7 @@ would hide the line from the report. Some lines only run in a unit test: the sec
 for the formal checks is not in the core that the programs run on.
 
 Verilator counts an item of a `case` behind its last statement. If that is a `return`, the count stays 0
-although the line runs. This affects eight lines of the decoder. The explanation names the functional bins that
+although the line runs. A test shows this with a small module, so a later version of Verilator that counts these
+items makes the test fail. This affects eight lines of the decoder. The explanation names the functional bins that
 are only hit if the line runs, and those bins must be hit. Rewriting the function without `return` would only
 serve the tool, and would make every proof and report of the core out of date.

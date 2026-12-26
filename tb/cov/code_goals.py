@@ -13,6 +13,7 @@ NO_POINTS = {
     "common/core_pkg.sv": "Only types and constants.",
 }
 
+# tb/cov/tests/test_verilator_return.py shows this with a small module.
 RETURN = (
     "Not measurable: Verilator counts a case item behind its last statement, and a return leaves "
     "the function before that. The line runs."
