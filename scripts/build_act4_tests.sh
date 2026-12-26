@@ -26,7 +26,7 @@ cd "$SCRIPT_DIR/.."
 source "$SCRIPT_DIR/tool_env.sh"
 
 key="$(sha256sum tb/act4/config/* scripts/{build_act4_tests,fetch_arch_test,fetch_sail,setup_act4_env,setup_act4_gems,tool_env}.sh \
-    scripts/{act4_framework,uvlock_constraints}.py | sha256sum | cut -c1-16)"
+    scripts/{act4_framework,uvlock_requirements}.py | sha256sum | cut -c1-16)"
 if [[ "${1:-}" == --key ]]; then
     echo "$key"
     exit 0

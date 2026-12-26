@@ -16,6 +16,8 @@ source "$SCRIPT_DIR/tool_env.sh"
 source "$SCRIPT_DIR/git_failure_tests.sh"
 # shellcheck source-path=SCRIPTDIR source=act4_gems_tests.sh
 source "$SCRIPT_DIR/act4_gems_tests.sh"
+# shellcheck source-path=SCRIPTDIR source=act4_env_tests.sh
+source "$SCRIPT_DIR/act4_env_tests.sh"
 cd "$ROOT" || exit 2
 
 failures=0
@@ -434,6 +436,7 @@ phase1() {
     check "Yosys installer rejects a wrong checksum" archive_checksum_checked fetch_yosys
     check "Sail installer rejects a wrong checksum" archive_checksum_checked fetch_sail
     check "ACT4 gem setup rejects a wrong checksum" act4_checksum_checked
+    check "ACT4 Python setup rejects a wrong checksum or a missing one" act4_env_checksum_checked
     check "ACT4 gems never download a program themselves" act4_gems_offline
     check "RTL passes lint and synthesis checks" rtl_checks
     check "unit tests pass" unit_tests
