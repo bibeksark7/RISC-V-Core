@@ -385,6 +385,31 @@ random_tests() {
     "$PROJECT_VENV/bin/python" -m pytest -q -p no:cacheprovider tb/random/tests
 }
 
+# mutation_report_current: running every mutant again gives the committed report. The script
+# fails if a mutant is not found as listed, or if a program finds one that has a reason
+# instead of a test (MUT-1 to MUT-5).
+mutation_report_current() {
+    local now
+    now="$("$PROJECT_VENV/bin/python" scripts/mutation.py --report)" || { grep '^BAD' <<<"$now"; return 1; }
+    diff -u reports/mutation_inorder.txt - <<<"$now"
+}
+
+mutation_tests() {
+    "$PROJECT_VENV/bin/python" -m pytest -q -p no:cacheprovider tb/mutation/tests
+}
+
+# code_coverage_report_current: measuring the lines and toggles again gives the committed
+# report. The script fails if a line is neither covered nor explained (COV-2).
+code_coverage_report_current() {
+    local now
+    now="$("$PROJECT_VENV/bin/python" scripts/code_coverage.py --report)" || { grep '^BAD' <<<"$now"; return 1; }
+    diff -u reports/code_coverage_inorder.txt - <<<"$now"
+}
+
+code_coverage_tests() {
+    "$PROJECT_VENV/bin/python" -m pytest -q -p no:cacheprovider tb/cov/tests
+}
+
 # act4_report_current: building the compliance tests, if the ones here are not current, and
 # running all of them on the core again gives the committed report (COMP-1).
 act4_report_current() {
@@ -455,9 +480,7 @@ phase2() {
     check "no phase 2 row of the verification plan is left as planned" no_planned_rows 2
 }
 
-# Phase 3 repeats every phase 2 check, then adds its own. It is not complete: the
-# checks of code coverage and mutants come with them, and until then the
-# last check fails.
+# Phase 3 repeats every phase 2 check, then adds its own.
 phase3() {
     phase2
     check "every formal check passes and finds its mutant, for the current sources" formal_report_current
@@ -465,6 +488,10 @@ phase3() {
     check "random programs of the fixed list pass, report reproducible" random_report_current
     check "every coverage goal is met, report reproducible" coverage_report_current
     check "random programs find errors, worthless sweeps and coverage fail" random_tests
+    check "every mutant is found by its test, report reproducible" mutation_report_current
+    check "missing tests and wrong reasons for mutants fail" mutation_tests
+    check "every line is covered or explained, report reproducible" code_coverage_report_current
+    check "uncovered lines and stale explanations fail" code_coverage_tests
     check "every compliance test of the list passes, report reproducible" act4_report_current
     check "compliance suites find wrong cores, incomplete runs fail" act4_tests
     check "rule for closed rows of the verification plan is tested" rows_closed_tested
