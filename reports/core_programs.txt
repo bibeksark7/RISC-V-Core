@@ -676,15 +676,15 @@ trap_precision            no-delay  3     pass          32591    S1=0 S2=0 S3=0 
 trap_precision            slow      1     pass          32591    S1=0 S2=0 S3=0 S4=0 S6=0
 trap_precision            slow      2     pass          32591    S1=0 S2=0 S3=0 S4=0 S6=0
 trap_precision            slow      3     pass          32591    S1=0 S2=0 S3=0 S4=0 S6=0
-trap_return               default   1     pass          910      S1=0 S2=0 S3=0 S4=0 S6=0
-trap_return               default   2     pass          910      S1=0 S2=0 S3=0 S4=0 S6=0
-trap_return               default   3     pass          910      S1=0 S2=0 S3=0 S4=0 S6=0
-trap_return               no-delay  1     pass          910      S1=0 S2=0 S3=0 S4=0 S6=0
-trap_return               no-delay  2     pass          910      S1=0 S2=0 S3=0 S4=0 S6=0
-trap_return               no-delay  3     pass          910      S1=0 S2=0 S3=0 S4=0 S6=0
-trap_return               slow      1     pass          910      S1=0 S2=0 S3=0 S4=0 S6=0
-trap_return               slow      2     pass          910      S1=0 S2=0 S3=0 S4=0 S6=0
-trap_return               slow      3     pass          910      S1=0 S2=0 S3=0 S4=0 S6=0
+trap_return               default   1     pass          926      S1=0 S2=0 S3=0 S4=0 S6=0
+trap_return               default   2     pass          926      S1=0 S2=0 S3=0 S4=0 S6=0
+trap_return               default   3     pass          926      S1=0 S2=0 S3=0 S4=0 S6=0
+trap_return               no-delay  1     pass          926      S1=0 S2=0 S3=0 S4=0 S6=0
+trap_return               no-delay  2     pass          926      S1=0 S2=0 S3=0 S4=0 S6=0
+trap_return               no-delay  3     pass          926      S1=0 S2=0 S3=0 S4=0 S6=0
+trap_return               slow      1     pass          926      S1=0 S2=0 S3=0 S4=0 S6=0
+trap_return               slow      2     pass          926      S1=0 S2=0 S3=0 S4=0 S6=0
+trap_return               slow      3     pass          926      S1=0 S2=0 S3=0 S4=0 S6=0
 # 63 riscv-tests x 3 profiles x 3 seeds = 567 runs: 567 pass, 0 do not. 179325 packets compared, overrides S1=0 S2=0 S3=9 S4=0 S6=9.
-# 13 directed programs x 3 profiles x 3 seeds = 117 runs: 117 pass, 0 do not. 1740279 packets compared, overrides S1=8460 S2=18333 S3=18 S4=0 S6=468.
+# 13 directed programs x 3 profiles x 3 seeds = 117 runs: 117 pass, 0 do not. 1740423 packets compared, overrides S1=8460 S2=18333 S3=18 S4=0 S6=468.
 # not run, because they do not apply to the core: rv32ui-p-ma_data, rv32mi-p-pmpaddr, rv32mi-p-zicntr
