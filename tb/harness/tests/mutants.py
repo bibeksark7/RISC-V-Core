@@ -365,6 +365,12 @@ CAUGHT = [
     ),
     ("trap_does_not_drop_ex", "trap_precision", "mismatch", "insn: core 00d42423 spike 02d68f33"),
     (
+        "trap_does_not_drop_ex",
+        "trap_return",
+        "assertion",
+        "inorder_sva: EX and MEM redirect fetch in the same cycle",
+    ),
+    (
         "dropped_multiply_keeps_running",
         "trap_precision",
         "assertion",
@@ -405,6 +411,7 @@ DELAYS = {
     ("store_leaves_before_its_response", "rv32ui-p-sw"): "slow",
     ("store_leaves_before_its_response", "fence_i"): "slow",
     ("dropped_multiply_keeps_running", "csr_restart"): "no-delay",
+    ("trap_does_not_drop_ex", "trap_return"): "no-delay",
 }
 
 

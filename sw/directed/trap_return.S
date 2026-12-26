@@ -36,7 +36,8 @@
     or      a1, a1, t0
     csrw    mstatus, a0
     ecall
-    csrr    a3, mstatus             /* after MRET */
+    j       2f                      /* dropped by the trap, taken after MRET */
+2:  csrr    a3, mstatus             /* after MRET */
     /* Trap entry: MPIE = MIE, MIE = 0. */
     andi    t0, a0, MIE
     slli    t0, t0, 4
