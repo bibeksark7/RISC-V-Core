@@ -1117,6 +1117,10 @@ produces it. The first 90 programs hit every bin that can be hit, and measuring 
 the result, only the time. An exclusion is a claim about the core, so the check must be able to
 disprove it.
 
+The generator deals the pairs of a CSR instruction and a CSR from one mixed list, and each seed goes on where the
+seed before it ends. Independent random choices left some of the 642 pairs with a single place in the 90
+programs, so an unlucky change of the generator could have lost their bins.
+
 ---
 
 ## D-060: The compliance configuration describes the core, except where the framework needs a device in Sail

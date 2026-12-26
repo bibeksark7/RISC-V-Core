@@ -54,9 +54,16 @@ CSRS = (
     + (0xB00, 0xB02, *range(0xB03, 0xB20))  # mcycle, minstret, mhpmcounter3 to 31
     + (0xB80, 0xB82, *range(0xB83, 0xBA0))  # their high halves
 )
-# The common ones get half of the accesses.
+# 30% of the accesses go to these alone.
 CSRS_COMMON = (0x300, 0x304, 0x340, 0x341, 0x342, 0x343, 0xB00, 0xB02, 0xB80, 0xB82)
 CSRS_ALL = {MTVEC, *CSRS_READ_ONLY, *CSRS}
+# Every CSR instruction with every CSR, and every one that writes with every read-only CSR,
+# in a mixed order. A program goes through them from a place that depends on its seed.
+# Independent choices would leave some of the 642 pairs out of a hundred programs.
+CSR_PAIRS = [(op, address) for op in CSR_REG + CSR_IMM for address in CSRS]
+CSR_TRAPS = [(op, address) for op in CSR_REG + CSR_IMM for address in CSRS_READ_ONLY]
+random.Random("CSR pairs").shuffle(CSR_PAIRS)
+random.Random("CSR traps").shuffle(CSR_TRAPS)
 
 # Kinds that are a single instruction with no jump and no trap.
 SIMPLE = ("alu", "alu_imm", "upper", "muldiv", "load", "store")
@@ -103,6 +110,9 @@ WINDOW = {"memory": (8, 16, 32, 64), "hazard": (32, 256)}
 WINDOW_DEFAULT = (64, 1024, DATA_BYTES)
 
 SNIPPETS = 900  # in the main loop
+# About as many as a program of the profile "csr" has, so that the next seed goes on there.
+CSR_PAIRS_PER_PROGRAM = 240
+CSR_TRAPS_PER_PROGRAM = 24
 # Passes of the main loop, for about 45,000 instructions in a program.
 PASSES = {"hazard": 26, "branch": 12, "memory": 18, "trap": 7, "csr": 19, "muldiv": 24}
 FUNCTIONS = 6
@@ -122,6 +132,8 @@ class Generator:
         self.lines: list[str] = []
         self.labels = 0
         self.in_loop = False
+        self.next_pair = seed * CSR_PAIRS_PER_PROGRAM
+        self.next_trap = seed * CSR_TRAPS_PER_PROGRAM
         # Reserved registers; each program chooses its own.
         self.link = self.rng.choice((1, 5))
         free = [r for r in range(1, 32) if r != self.link]
@@ -513,29 +525,37 @@ class Generator:
 
     # ---------------------------------------------------------------- CSRs
 
-    def csr_access(self, address: int) -> None:
-        if self.rng.random() < 0.5:
-            source = self.rs() if self.rng.random() < 0.8 else 0
-            op = self.rng.choice(CSR_REG)
-            self.emit(f"{op} x{self.rd()}, {address:#x}, x{source}")
+    def csr_access(self, address: int, op: str = "", zero: float = 0.2) -> None:
+        """zero: how often the operand is x0 or 0, with which most forms only read."""
+        op = op or self.rng.choice(CSR_REG + CSR_IMM)
+        if self.rng.random() < zero:
+            operand = 0
+        elif op in CSR_REG:
+            operand = self.rs() or self.base
         else:
-            operand = self.rng.randrange(32) if self.rng.random() < 0.8 else 0
-            op = self.rng.choice(CSR_IMM)
-            self.emit(f"{op} x{self.rd()}, {address:#x}, {operand}")
+            operand = self.rng.randrange(1, 32)
+        self.emit(f"{op} x{self.rd()}, {address:#x}, {'x' * (op in CSR_REG)}{operand}")
 
     def csr(self) -> None:
-        self.csr_access(self.rng.choice(CSRS_COMMON if self.rng.random() < 0.3 else CSRS))
+        if self.rng.random() < 0.3:
+            self.csr_access(self.rng.choice(CSRS_COMMON))
+            return
+        op, address = CSR_PAIRS[self.next_pair % len(CSR_PAIRS)]
+        self.next_pair += 1
+        self.csr_access(address, op)
 
     def csr_read_only(self) -> None:
         """Reads, which are legal only without a write; and writes, which trap."""
-        address = self.rng.choice(CSRS_READ_ONLY)
         if self.rng.random() < 0.5:
+            address = self.rng.choice(CSRS_READ_ONLY)
             op, zero = self.rng.choice(
                 (("csrrs", "x0"), ("csrrc", "x0"), ("csrrsi", 0), ("csrrci", 0))
             )
             self.emit(f"{op} x{self.rd()}, {address:#x}, {zero}")
         else:
-            self.csr_access(address)
+            op, address = CSR_TRAPS[self.next_trap % len(CSR_TRAPS)]
+            self.next_trap += 1
+            self.csr_access(address, op, zero=0)
 
     def csr_illegal(self) -> None:
         """A CSR that does not exist."""
