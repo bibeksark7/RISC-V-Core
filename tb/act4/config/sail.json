@@ -265,7 +265,7 @@
     "Zihpm": {"supported": false},
     "Zilx": {"supported": false},
     "Zimop": {"supported": false},
-    "Zmmul": {"supported": false},
+    "Zmmul": {"supported": true},
     "Zaamo": {"supported": false},
     "Zabha": {"supported": false},
     "Zacas": {"supported": false},

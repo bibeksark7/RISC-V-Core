@@ -11,7 +11,7 @@ description: RV32IM machine-mode core
 implemented_extensions:
   - { name: I, version: "= 2.1" }
   - { name: M, version: "= 2.0" }
-  - { name: Zmmul, version: "= 1.0.0" } # part of M
+  - { name: Zmmul, version: "= 1.0.0" } # M contains it; also on in sail.json
   - { name: Zicsr, version: "= 2.0" }
   - { name: Zifencei, version: "= 2.0.0" }
   - { name: Sm, version: "= 1.13.0" } # machine mode only
