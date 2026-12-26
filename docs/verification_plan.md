@@ -99,8 +99,8 @@ the core in lockstep, in each delay profile and with several seeds. The seed als
 that the core's registers hold before reset. The results are in `reports/core_programs.txt`.
 `tb/harness/tests/test_core.py` runs this script and hello-world, checks from the traces that the
 directed programs cover what the rows below ask for, and then runs mutants of the core
-(`tb/harness/tests/mutants.py`), each of which a named assertion or program must catch. The mutants
-of section 3.11 are part of the Phase 3 mutation report; some of them already exist in this list.
+(`tb/harness/tests/mutants.py`), each of which a named assertion or program must catch. The mutation
+report of section 3.11 has these mutants and more.
 
 The `rv32mi-p` tests in the pinned riscv-tests, and which ones apply from Phase 2:
 
@@ -235,11 +235,11 @@ these four.
 
 | ID | Mutant | Must be killed by | Phase | Status |
 |---|---|---|---|---|
-| MUT-1 | forwarding from the wrong stage | PIPE-1, ISA-1 | 3 | planned |
-| MUT-2 | load-use stall removed | CNT-3. No result changes: the instruction waits for the load in EX instead of ID, so only the counters show it | 3 | planned |
-| MUT-3 | trap does not squash a younger store | TRAP-3 | 3 | planned |
-| MUT-4 | `minstret` counts trapping instructions | CNT-1 | 3 | planned |
-| MUT-5 | wrong `mtval` for one cause | TRAP-1 | 3 | planned |
+| MUT-1 | forwarding from the wrong stage | PIPE-1, ISA-1 | 3 | done: 4 mutants, each found by both (`reports/mutation_inorder.txt`) |
+| MUT-2 | load-use stall removed | CNT-3. No result changes: the instruction waits for the load in EX instead of ID, so only the counters show it | 3 | done (`reports/mutation_inorder.txt`) |
+| MUT-3 | trap does not squash a younger store | TRAP-3 | 3 | done (`reports/mutation_inorder.txt`) |
+| MUT-4 | `minstret` counts trapping instructions | CNT-1 | 3 | done (`reports/mutation_inorder.txt`) |
+| MUT-5 | wrong `mtval` for one cause | TRAP-1 | 3 | done: one mutant for each of the 9 causes (`reports/mutation_inorder.txt`) |
 | MUT-6 | free list does not return the previous mapping | OOO-1, FORM-3 | 5 | planned |
 | MUT-7 | missed wakeup | OOO-4, random co-simulation | 5 | planned |
 | MUT-8 | checkpoint does not restore the free list | OOO-2, OOO-5 | 5 | planned |
@@ -250,7 +250,12 @@ these four.
 | MUT-13 | discard of a stale memory response removed (fetch after a redirect, load after a squash) | SVA-4, MEM-2 co-simulation | 2 (fetch), 5 (load) | in progress: fetch side killed by SVA-4 on the core and in `tb/unit/fetch_unit`; load side in Phase 5 |
 
 More mutants are added with each block. A surviving mutant is a test gap and is either fixed by
-a new test or recorded here as a gap with its reason.
+a new test or recorded here as a gap with its reason. There is no gap in the in-order core.
+
+`scripts/mutation.py` runs every mutant of `tb/harness/tests/mutants.py` and `tb/mutation` with the test that
+must find it, first on the correct core and then on the mutant. An error in a block that no program can show is
+found by the unit test of the block. A mutant that behaves exactly like the core is not a gap. It needs an
+argument for that in `tb/mutation`, and every program must pass on it, so that a wrong argument fails.
 
 ## 4. Functional coverage goals
 
@@ -272,12 +277,13 @@ of the bins below unless a bin is shown to be unreachable, which is recorded wit
 | Caches (M3) | hit, miss, evict clean, evict dirty, for loads, stores and fetches |
 
 Verilator line and toggle coverage is reported per block. Uncovered lines are reviewed, then
-either covered by a new test or explained in the report.
+either covered by a new test or explained in the report. `scripts/code_coverage.py` measures it, and
+`tb/cov/code_goals.py` has the explanations. An explanation for a line that is covered is an error.
 
 | ID | Goal | Method | Pass criterion | Phase | Status |
 |---|---|---|---|---|---|
 | COV-1 | Functional coverage | the bins above, in a harness build of their own (`tb/cov`). The random programs alone must hit them; the directed programs are counted apart. Bins that RVFI shows are counted again from the traces by separate code | every bin that applies to the core is hit, or is listed as unreachable with the reason; the check fails when a bin is empty, when a bin listed as unreachable is hit, or when the two counts differ | 3 (in-order groups), 5-7, 9 | in progress: in-order groups done (`reports/coverage_inorder.txt`) |
-| COV-2 | Code coverage | Verilator line and toggle coverage over the same programs and the unit tests | every line is covered or explained in the report; toggle coverage is reported without a goal | 3, 5-7, 9 | planned |
+| COV-2 | Code coverage | Verilator line and toggle coverage over the same programs and the unit tests | every line is covered or explained in the report; toggle coverage is reported without a goal | 3, 5-7, 9 | in progress: in-order core done (`reports/code_coverage_inorder.txt`) |
 
 ## 5. Reporting
 

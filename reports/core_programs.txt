@@ -640,15 +640,15 @@ hazards                   no-delay  3     pass          8272     S1=0 S2=0 S3=0 
 hazards                   slow      1     pass          8272     S1=0 S2=0 S3=0 S4=0 S6=0
 hazards                   slow      2     pass          8272     S1=0 S2=0 S3=0 S4=0 S6=0
 hazards                   slow      3     pass          8272     S1=0 S2=0 S3=0 S4=0 S6=0
-hpm_counters              default   1     pass          8347     S1=28 S2=135 S3=0 S4=0 S6=0
-hpm_counters              default   2     pass          8347     S1=28 S2=135 S3=0 S4=0 S6=0
-hpm_counters              default   3     pass          8347     S1=28 S2=135 S3=0 S4=0 S6=0
-hpm_counters              no-delay  1     pass          8347     S1=28 S2=135 S3=0 S4=0 S6=0
-hpm_counters              no-delay  2     pass          8347     S1=28 S2=135 S3=0 S4=0 S6=0
-hpm_counters              no-delay  3     pass          8347     S1=28 S2=135 S3=0 S4=0 S6=0
-hpm_counters              slow      1     pass          8347     S1=28 S2=135 S3=0 S4=0 S6=0
-hpm_counters              slow      2     pass          8347     S1=28 S2=135 S3=0 S4=0 S6=0
-hpm_counters              slow      3     pass          8347     S1=28 S2=135 S3=0 S4=0 S6=0
+hpm_counters              default   1     pass          9590     S1=32 S2=145 S3=0 S4=0 S6=0
+hpm_counters              default   2     pass          9590     S1=32 S2=145 S3=0 S4=0 S6=0
+hpm_counters              default   3     pass          9590     S1=32 S2=145 S3=0 S4=0 S6=0
+hpm_counters              no-delay  1     pass          9590     S1=32 S2=145 S3=0 S4=0 S6=0
+hpm_counters              no-delay  2     pass          9590     S1=32 S2=145 S3=0 S4=0 S6=0
+hpm_counters              no-delay  3     pass          9590     S1=32 S2=145 S3=0 S4=0 S6=0
+hpm_counters              slow      1     pass          9590     S1=32 S2=145 S3=0 S4=0 S6=0
+hpm_counters              slow      2     pass          9590     S1=32 S2=145 S3=0 S4=0 S6=0
+hpm_counters              slow      3     pass          9590     S1=32 S2=145 S3=0 S4=0 S6=0
 pma_bounds                default   1     pass          811      S1=0 S2=0 S3=0 S4=0 S6=0
 pma_bounds                default   2     pass          811      S1=0 S2=0 S3=0 S4=0 S6=0
 pma_bounds                default   3     pass          811      S1=0 S2=0 S3=0 S4=0 S6=0
@@ -686,5 +686,5 @@ trap_return               slow      1     pass          910      S1=0 S2=0 S3=0 
 trap_return               slow      2     pass          910      S1=0 S2=0 S3=0 S4=0 S6=0
 trap_return               slow      3     pass          910      S1=0 S2=0 S3=0 S4=0 S6=0
 # 63 riscv-tests x 3 profiles x 3 seeds = 567 runs: 567 pass, 0 do not. 179325 packets compared, overrides S1=0 S2=0 S3=9 S4=0 S6=9.
-# 13 directed programs x 3 profiles x 3 seeds = 117 runs: 117 pass, 0 do not. 1729092 packets compared, overrides S1=8424 S2=18243 S3=18 S4=0 S6=468.
+# 13 directed programs x 3 profiles x 3 seeds = 117 runs: 117 pass, 0 do not. 1740279 packets compared, overrides S1=8460 S2=18333 S3=18 S4=0 S6=468.
 # not run, because they do not apply to the core: rv32ui-p-ma_data, rv32mi-p-pmpaddr, rv32mi-p-zicntr
