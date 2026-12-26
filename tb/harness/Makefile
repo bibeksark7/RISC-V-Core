@@ -12,7 +12,8 @@
 # depend on the variant are compiled once, into $(OBJ). RAM_BYTES is the
 # RAM size of the build (spec 11.5). VARIANTS and COV_VARIANTS list the variants. RTL is the
 # folder with the core's sources; the mutant tests (tests/test_core.py) build one
-# variant from a changed copy of it into another BUILD folder.
+# variant from a changed copy of it into another BUILD folder. COV is the folder with the
+# coverage model, for the same purpose.
 # COPT replaces the compiler's optimization of the simulated core; the mutants, which
 # run short programs, are built with -O0.
 # At most JOBS jobs run in parallel (default 2), one per variant or C++ file. PYTHON is
@@ -24,6 +25,7 @@ ROOT      := $(abspath ../..)
 BUILD     ?= $(ROOT)/build/harness
 OBJ       ?= $(ROOT)/build/harness/obj
 RTL       ?= $(ROOT)/rtl
+COV       ?= ../cov
 VERILATOR ?= verilator
 CXX       ?= g++
 JOBS      ?= 2
@@ -44,8 +46,8 @@ SRCS_inorder_core := $(addprefix $(RTL)/,common/core_pkg.sv common/alu.sv common
     inorder_sva.sv bind_inorder_core.sv)
 
 # Coverage: the bins on the RVFI port, for every core, and those inside each core.
-COV_SRCS         := $(addprefix ../cov/,cov_pkg.sv rvfi_cov.sv bind_rvfi_cov.sv)
-COV_inorder_core := $(addprefix ../cov/,inorder_cov.sv bind_inorder_cov.sv)
+COV_SRCS         := $(addprefix $(COV)/,cov_pkg.sv rvfi_cov.sv bind_rvfi_cov.sv)
+COV_inorder_core := $(addprefix $(COV)/,inorder_cov.sv bind_inorder_cov.sv)
 
 # Reuses compiled objects of Verilator's runtime, which are most of a build.
 export OBJCACHE := $(ROOT)/tb/unit/cached_compile.sh
@@ -63,7 +65,9 @@ CXXWARN      := -Wall -Wextra -Werror
 # Spike's headers are included as system headers: the warning flags apply to
 # the harness code only.
 SPIKE_CFLAGS := -isystem $(SPIKE_DIR)/include
-SPIKE_LIBS   := -L$(SPIKE_DIR)/lib -Wl,-rpath,$(SPIKE_DIR)/lib -lriscv -lfesvr -ldisasm -lsoftfloat -ldl -lpthread
+# Verilator puts the libraries in front of the shared objects. Without --no-as-needed the linker
+# would drop those that main.o does not use itself, which depends on its optimization.
+SPIKE_LIBS   := -Wl,--no-as-needed -L$(SPIKE_DIR)/lib -Wl,-rpath,$(SPIKE_DIR)/lib -lriscv -lfesvr -ldisasm -lsoftfloat -ldl -lpthread
 
 # variant name, core, NRET, FETCH_WIDTH, whether the core has a PMA table, which
 # fixes its RAM size (pma) or not (nopma), and whether it is built with its RVFI

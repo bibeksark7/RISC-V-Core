@@ -1094,9 +1094,13 @@ counted a second time by `tb/cov/trace_count.py` from the text of the RVFI trace
 
 **Reason.** Bins inside the core need its internal signals, which a bound module can read without
 changing the RTL. An error in a coverage model usually shows as a bin that is hit too easily, and nothing
-else in the environment would notice it. The second count finds such an error. It is not possible for the
-132 bins inside the core, because the trace does not have these signals; the directed programs, whose
-counts are in a column of their own, are the only cross-check there. The separate build keeps the sweep fast.
+else in the environment would notice it. The second count finds such an error. The trace does not have the
+signals of the 132 bins inside the core. For 55 of them another source still knows the number, or the sum
+of a few bins: the memory models count requests, stalled cycles and cycles by requests in flight, and the trace
+shows traps by cause, redirects and the high halves of the counters. `tb/cov/second_count.py` compares these
+22 sums. For the other 77 (forwarding paths, reasons to wait, the other stages at a trap, dropped
+responses) no independent source exists, and the directed programs, whose
+counts are in a column of their own, are the only cross-check. The separate build keeps the sweep fast.
 
 ---
 

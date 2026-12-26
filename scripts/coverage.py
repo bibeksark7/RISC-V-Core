@@ -7,15 +7,18 @@ pass is an error, and its counts are not used.
 
 The bins that the RVFI port shows are counted a second time from the trace of the same
 run, by tb/cov/trace_count.py. For every run and every such bin both counts must be equal.
+Of the bins inside the core, those that the trace or the memory models of the harness can
+count, alone or as a sum, are compared as well (tb/cov/second_count.py).
 
 The goal: every bin of tb/cov/goals.py is hit by the random programs alone, except those
 listed there as excluded. An excluded bin that is hit by any program, a bin without a
 goal, and a goal without a bin are errors.
 
 Prints one line per bin with its count in the random programs, in the directed programs
-and, for the bins on RVFI, from the traces; then the excluded bins with their reasons and
-the totals. There are no dates or paths in it, so the report can be made again and
-compared. Exits 1 if a goal is not met or anything else is wrong.
+and, for the bins on RVFI, from the traces; then the sums of bins inside the core with their
+second counts, the excluded bins with their reasons and the totals. There are no dates or
+paths in it, so the report can be made again and compared. Exits 1 if a goal is not met or
+anything else is wrong.
 
   --sample N      the first N seeds of each line of the list (default 5)
   --without KIND  leave out kinds of snippets (see tb/random/generate.py)
@@ -35,6 +38,7 @@ import sys
 import tempfile
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import random_programs
@@ -44,6 +48,7 @@ from random_programs import KINDS, Job, compile_program, output, read_seeds, sim
 
 sys.path.insert(0, str(ROOT / "tb" / "cov"))
 from goals import EXCLUDED, INORDER_BINS, RVFI_BINS
+from second_count import Sum, second_counts, sum_differences
 from trace_count import count_trace
 
 HARNESS = ROOT / "build" / "harness" / "inorder-cov" / "Vtb"
@@ -88,9 +93,18 @@ def read_coverage(text: str) -> Counter[str]:
     return count
 
 
-def run_job(harness: Path, program: Job | str) -> tuple[str, Counter[str], Counter[str]]:
-    """Result, and the counts of the simulator and of the trace. program is a random
-    program or the name of a directed one."""
+@dataclass
+class Counts:
+    """One run. The counts are empty if the result is not "pass"."""
+
+    result: str
+    simulator: Counter[str] = field(default_factory=Counter)
+    trace: Counter[str] = field(default_factory=Counter)
+    sums: list[Sum] = field(default_factory=list)
+
+
+def run_job(harness: Path, program: Job | str) -> Counts:
+    """Run a random program or a directed one, given by its name, and count its bins."""
     with tempfile.TemporaryDirectory(dir=random_programs.BUILD) as name:
         folder = Path(name)
         coverage, trace = folder / "coverage.dat", folder / "trace.txt"
@@ -102,9 +116,10 @@ def run_job(harness: Path, program: Job | str) -> tuple[str, Counter[str], Count
             elf = DIRECTED_BUILD / f"{program}.elf"
             run = simulate(harness, elf, 1, DIRECTED_DELAYS, *options)
         if run.result != "pass":
-            return f"{run.result}\n{run.log[-3000:]}", Counter(), Counter()
-        with trace.open() as lines:
-            return "pass", read_coverage(coverage.read_text()), count_trace(lines)
+            return Counts(f"{run.result}\n{run.log[-3000:]}")
+        lines = trace.read_text().splitlines()
+        simulator = read_coverage(coverage.read_text())
+        return Counts("pass", simulator, count_trace(lines), second_counts(run.log, lines))
 
 
 def differences(simulator: Counter[str], trace: Counter[str]) -> list[str]:
@@ -165,17 +180,22 @@ def main() -> int:
     random: Counter[str] = Counter()
     directed: Counter[str] = Counter()
     traces: Counter[str] = Counter()
+    sums: dict[str, Sum] = {}
     with ProcessPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         results = pool.map(run_job, [HARNESS] * len(programs), programs)
-        for program, (result, simulator, trace) in zip(programs, results, strict=True):
+        for program, run in zip(programs, results, strict=True):
             name = program.text() if isinstance(program, Job) else program
-            if result != "pass":
-                errors.append(f"{name}: {result}")
+            if run.result != "pass":
+                errors.append(f"{name}: {run.result}")
                 continue
-            errors += [f"{name}: {d}" for d in differences(simulator, trace)]
+            errors += [f"{name}: {d}" for d in differences(run.simulator, run.trace)]
+            errors += [f"{name}: {d}" for d in sum_differences(run.simulator, run.sums)]
             # update() keeps the bins that are 0.
-            (random if isinstance(program, Job) else directed).update(simulator)
-            traces.update(trace)
+            (random if isinstance(program, Job) else directed).update(run.simulator)
+            traces.update(run.trace)
+            for s in run.sums:
+                low, high = (sums[s.name].low, sums[s.name].high) if s.name in sums else (0, 0)
+                sums[s.name] = replace(s, low=low + s.low, high=high + s.high)
     goal_errors = check_goals(random, directed)
 
     print("# Functional coverage of the in-order core.", end="")
@@ -184,12 +204,21 @@ def main() -> int:
     jobs = [p for p in programs if isinstance(p, Job)]
     print(f"# {len(jobs)} random programs, {len(programs) - len(jobs)} directed programs.")
     print("# trace: the count of both kinds of programs from their RVFI traces, by separate code.")
-    print("# It must be random + directed. '-': the bin is inside the core.")
+    print("# It must be random + directed. '-': the bin is inside the core; see the sums below.")
     print(f"{'bin':<50}{'random':<10}{'directed':<10}trace")
     for name in sorted(random):
         if name not in EXCLUDED:
             second = traces[name] if name in RVFI_BINS else "-"
             print(f"{name:<50}{random[name]:<10}{directed[name]:<10}{second}")
+    print(
+        "# sum: bins inside the core that another source counts too, alone or together. Its count"
+    )
+    print("# is a range where the end of a run hides whether the last instructions are in it.")
+    print(f"{'sum':<50}{'bins':<10}{'in core':<12}{'again':<20}source")
+    for name, s in sums.items():
+        again = str(s.low) if s.low == s.high else f"{s.low} to {s.high}"
+        count = sum(random[b] + directed[b] for b in s.bins)
+        print(f"sum {name:<46}{len(s.bins):<10}{count:<12}{again:<20}{s.source}")
     print("# excluded: bins that this core cannot hit. A hit is an error.")
     for name, reason in sorted(EXCLUDED.items()):
         print(f"excluded {name:<41}{random[name] + directed[name]:<10}{reason}")
@@ -199,6 +228,8 @@ def main() -> int:
     print(f"# {len(wanted)} bins with a goal: {hit} hit, {len(wanted) - hit} not hit.")
     print(f"# {len(EXCLUDED)} bins excluded.")
     print(f"# {compared} bins counted twice in {len(programs)} runs: {len(errors)} errors.")
+    inside = {b for s in sums.values() for b in s.bins}
+    print(f"# {len(INORDER_BINS)} bins inside the core, {len(inside)} of them in {len(sums)} sums.")
     for error in errors + goal_errors:
         print(f"BAD: {error}")
     return 1 if errors or goal_errors else 0
