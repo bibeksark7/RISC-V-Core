@@ -1189,8 +1189,13 @@ every test on every mutant; one list for both workflows.
 **Reason.** A generated mutant has no expected test, and most of the work would go into sorting out those that
 change nothing. "Any test fails" hides that the test meant for an error does not find it. A run that must end in
 one way, with one message, also shows that the error is found for the right reason. An argument that a mutant
-changes nothing is easy to get wrong, so programs try to disprove it. They cannot prove it, which is why the
-argument is in the report.
+changes nothing is easy to get wrong, so programs try to disprove it, and so does the unit test of the block,
+which reaches states that the core never makes. They cannot prove it, which is why the argument is in the report.
+What an argument takes from the source is checked as well where that is possible: an assertion requires that EX and
+MEM never redirect fetch together, and a test looks up every use of the redirect target in the fetch unit.
+
+A mutant may hang the core, and is then found by the cycle limit. The limit of 110 s on the wall clock must not end
+such a run first. It takes 15 s with two jobs on the development machine, so another machine can be 7 times slower.
 
 Two mutants showed missing tests. A load into `x0` that stalled the next instruction changed only a counter
 that no program checked, and `hpm_counters` now does. A divide that starts behind a multiply is wrong only if

@@ -10,7 +10,8 @@ tb/mutation/mutants_more.py). For each there is one of:
   a reason   why no program can tell the mutant from the core (EQUIVALENT), or why the missing
              test is accepted (GAPS). Then every directed program, every riscv-test that
              applies and one random program of each profile, with every kind of memory delays,
-             must pass on the mutant. If one finds it, the reason is wrong.
+             must pass on the mutant, and so must the unit test of its block if there is one.
+             If one finds it, the reason is wrong, and the mutant gets that test instead.
 
 A mutant with neither or both is an error. So is a test that does not pass on the correct
 core, because it would find every mutant. The rows of verification plan section 3.11 name
@@ -18,7 +19,8 @@ the plan rows whose tests must find a mutant (ROWS); each of them has to.
 
 Prints one line for each mutant and test, then the reasons and the totals. There are no
 dates or paths in it, so the report can be made again and compared. Exits 1 if anything is
-not as listed.
+not as listed. The longest run is printed to stderr, with the limit for one run (TIMEOUT_S).
+At most --jobs builds or simulations run at a time (default 2).
 
   --only NAME ...  only these mutants, for a new one; not for the report
   --report         refuse to run if a source has changes
@@ -32,12 +34,14 @@ import argparse
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Iterable
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from importlib import import_module, util
 from itertools import product
 from pathlib import Path
+from typing import NamedTuple
 
 import random_programs
 from core_programs import BUILD as RISCV_TESTS
@@ -66,6 +70,8 @@ SOURCES = (
 )
 RANDOM = tuple(f"random-{profile}" for profile in random_programs.PROFILES)  # seed 1
 MAX_CYCLES = 5_000_000
+# For a simulation that hangs. A mutant may also run until the cycle limit, which has to come
+# first: it takes 15 s with 2 jobs on the development machine.
 TIMEOUT_S = 110
 STATUS = {0: "pass", 1: "fail", 2: "timeout", 3: "error", 4: "mismatch", 5: "assertion"}
 
@@ -88,6 +94,7 @@ class Kill:
 class Run:
     status: str
     log: str
+    seconds: float = 0.0
 
 
 def all_kills() -> list[Kill]:
@@ -133,7 +140,8 @@ def check_lists(
 
 
 def build_core() -> None:
-    make = ["make", "-s", "-C", str(ROOT / "tb/harness"), "JOBS=2", str(CORE), str(CORE_NO_RVFI)]
+    jobs = f"JOBS={os.environ['JOBS']}"
+    make = ["make", "-s", "-C", str(ROOT / "tb/harness"), jobs, str(CORE), str(CORE_NO_RVFI)]
     subprocess.run(make, check=True, stdout=sys.stderr)
 
 
@@ -158,6 +166,7 @@ def build_programs() -> dict[str, Path]:
 
 def simulate(vtb: Path, elf: Path, delays: str, rvfi: bool = True) -> Run:
     options = [*PROFILES[delays], "--max-cycles", MAX_CYCLES, *([] if rvfi else ["--no-cosim"])]
+    start = time.monotonic()
     try:
         r = subprocess.run(
             [str(c) for c in [vtb, *options, elf, *random_state(1)]],
@@ -167,28 +176,50 @@ def simulate(vtb: Path, elf: Path, delays: str, rvfi: bool = True) -> Run:
             check=False,
         )
     except subprocess.TimeoutExpired:
-        return Run("no result", "")
-    return Run(STATUS.get(r.returncode, f"status {r.returncode}"), r.stdout + r.stderr)
+        return Run("no result", "", time.monotonic() - start)
+    status = STATUS.get(r.returncode, f"status {r.returncode}")
+    return Run(status, r.stdout + r.stderr, time.monotonic() - start)
 
 
-# Folder of tb/unit: the block that its test file defines, and the cocotb tests.
-UNIT_TESTS = {"fetch_unit": ("FETCH", "cocotb_fetch_unit"), "muldiv": ("MULDIV", "cocotb_muldiv")}
+class UnitTest(NamedTuple):
+    folder: str  # in tb/unit
+    block: str  # its name in the test file of the folder
+    cocotb_tests: str
+    only: str | None = None  # the test of this block, if the module has others
 
 
-def run_unit_test(folder: str, mutant: Mutant | None) -> Run:
-    """The unit test of a block, with the error of the mutant or without one."""
+# The unit test of each block that has one, by the file of the block.
+UNIT_TESTS = {
+    "common/alu.sv": UnitTest("alu", "ALU", "cocotb_alu"),
+    "common/branch_compare.sv": UnitTest(
+        "alu", "BRANCH", "cocotb_branch_compare", "branch_compare_matches"
+    ),
+    "common/decoder.sv": UnitTest("decoder", "DECODER", "cocotb_decoder"),
+    "common/load_align.sv": UnitTest("mem_align", "LOAD", "cocotb_load_align"),
+    "common/muldiv.sv": UnitTest("muldiv", "MULDIV", "cocotb_muldiv"),
+    "common/pma_check.sv": UnitTest("pma_check", "TWO_REGIONS", "cocotb_pma_check"),
+    "common/store_align.sv": UnitTest("mem_align", "STORE", "cocotb_store_align"),
+    "inorder/fetch_unit.sv": UnitTest("fetch_unit", "FETCH", "cocotb_fetch_unit"),
+    "inorder/regfile.sv": UnitTest("regfile", "REGFILE", "cocotb_regfile"),
+    "priv/csr_file.sv": UnitTest("csr_file", "CSR_FILE", "cocotb_csr_file"),
+}
+
+
+def run_unit_test(file: str, mutant: Mutant | None) -> Run:
+    """The unit test of the block in this file, with the error of the mutant or without one."""
     os.dup2(2, 1)  # this process has no other output, and the report is on stdout
+    os.environ["JOBS"] = "1"  # one compiler, because several of these run at a time
     # Makes the folders of tb/unit importable, here and in the simulator.
     spec = util.spec_from_file_location("unit_conftest", ROOT / "tb" / "unit" / "conftest.py")
     spec.loader.exec_module(util.module_from_spec(spec))
     unit_util = import_module("unit_util")
-    name, tests = UNIT_TESTS[folder]
-    block = getattr(import_module(f"test_{folder}"), name)
+    test = UNIT_TESTS[file]
+    block = getattr(import_module(f"test_{test.folder}"), test.block)
     if mutant:
         error = unit_util.RtlError(mutant.name, f"rtl/{mutant.file}", mutant.old, mutant.new)
         block = replace(block, error=error)
     try:
-        unit_util.run_block(block, tests)
+        unit_util.run_block(block, test.cocotb_tests, test.only)
     except unit_util.UnitTestError as e:
         return Run("fail", str(e))
     except unit_util.BuildError as e:
@@ -209,17 +240,31 @@ def evidence(kill: Kill, run: Run) -> tuple[str, str]:
     return "", f"ended with '{run.status}', but without '{kill.message}'"
 
 
+def unit_survivors(mutants: Iterable[Mutant], pool: ProcessPoolExecutor) -> list[str]:
+    """Unit tests that find a mutant which is listed with a reason."""
+    waiting = {
+        m.name: (UNIT_TESTS[m.file].folder, pool.submit(run_unit_test, m.file, m))
+        for m in mutants
+        if m.file in UNIT_TESTS
+    }
+    return [
+        f"{name}: the reason is wrong, unit:{folder} ends with '{run.result().status}'"
+        for name, (folder, run) in waiting.items()
+        if run.result().status != "pass"
+    ]
+
+
 def survivors(
     names: Iterable[str], vtbs: dict[str, Path], elfs: dict[str, Path], pool: ThreadPoolExecutor
-) -> list[str]:
-    """Programs that find a mutant which is listed with a reason."""
+) -> tuple[list[str], list[Run]]:
+    """Programs that find a mutant which is listed with a reason, and all the runs."""
     jobs = [j for j in product(names, sorted(elfs), PROFILES)]
-    runs = pool.map(lambda j: simulate(vtbs[j[0]], elfs[j[1]], j[2]), jobs)
+    runs = list(pool.map(lambda j: simulate(vtbs[j[0]], elfs[j[1]], j[2]), jobs))
     return [
         f"{name}: the reason is wrong, {program} ({delays}) ends with '{run.status}'"
         for (name, program, delays), run in zip(jobs, runs, strict=True)
         if run.status != "pass"
-    ]
+    ], runs
 
 
 # ---------------------------------------------------------------------- report
@@ -249,6 +294,7 @@ def main() -> int:
     chosen = [m for m in known if not args.only or m.name in args.only]
     kills = [k for k in kills if k.mutant in {m.name for m in chosen}]
 
+    os.environ["JOBS"] = str(args.jobs)  # for the builds
     build_core()
     mutants.build_all(chosen)
     elfs = build_programs()
@@ -257,13 +303,20 @@ def main() -> int:
     unit_kills = [k for k in kills if k.unit]
     kills = [k for k in kills if not k.unit]
     by_name = {m.name: m for m in chosen}
-    with ProcessPoolExecutor(max_workers=2, max_tasks_per_child=1) as pool:
-        folders = sorted({k.unit for k in unit_kills})
-        unit_good = [pool.submit(run_unit_test, f, None) for f in folders]
-        unit_runs = [pool.submit(run_unit_test, k.unit, by_name[k.mutant]) for k in unit_kills]
-        for folder, run in zip(folders, unit_good, strict=True):
+    with_reason = [m for m in chosen if m.name in EQUIVALENT or m.name in GAPS]
+    with ProcessPoolExecutor(max_workers=max(1, args.jobs), max_tasks_per_child=1) as pool:
+        files = {by_name[k.mutant].file for k in unit_kills} | {m.file for m in with_reason}
+        unit_good = {
+            f: pool.submit(run_unit_test, f, None) for f in sorted(files & set(UNIT_TESTS))
+        }
+        unit_runs = [
+            pool.submit(run_unit_test, by_name[k.mutant].file, by_name[k.mutant])
+            for k in unit_kills
+        ]
+        errors += unit_survivors(with_reason, pool)
+        for file, run in unit_good.items():
             if run.result().status != "pass":
-                errors.append(f"unit:{folder} does not pass on the correct block")
+                errors.append(f"unit:{UNIT_TESTS[file].folder} does not pass on the correct block")
         unit_runs = [run.result() for run in unit_runs]
 
     vtbs = {m.name: m.vtb for m in chosen}
@@ -271,8 +324,10 @@ def main() -> int:
     with ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
         # The same runs on the correct core.
         good = sorted({(k.program, k.delays, rvfi[k.mutant]) for k in kills})
-        on_core = pool.map(
-            lambda j: simulate(CORE if j[2] else CORE_NO_RVFI, elfs[j[0]], j[1], j[2]), good
+        on_core = list(
+            pool.map(
+                lambda j: simulate(CORE if j[2] else CORE_NO_RVFI, elfs[j[0]], j[1], j[2]), good
+            )
         )
         for (program, delays, _), run in zip(good, on_core, strict=True):
             if run.status != "pass":
@@ -282,8 +337,10 @@ def main() -> int:
                 lambda k: simulate(vtbs[k.mutant], elfs[k.program], k.delays, rvfi[k.mutant]), kills
             )
         )
-        reasons = [n for n in vtbs if n in EQUIVALENT or n in GAPS]
-        errors += survivors(reasons, vtbs, elfs, pool)
+        found_by, more_runs = survivors([m.name for m in with_reason], vtbs, elfs, pool)
+        errors += found_by
+    longest = max((run.seconds for run in [*on_core, *runs, *more_runs]), default=0.0)
+    print(f"mutation: longest run {longest:.1f} s, limit {TIMEOUT_S} s", file=sys.stderr)
 
     lines: dict[str, list[str]] = {}
     for kill, run in zip(kills + unit_kills, runs + unit_runs, strict=True):
@@ -314,18 +371,21 @@ def main() -> int:
     for title, group in (("No program can find these", EQUIVALENT), ("Gaps", GAPS)):
         print(f"\n## {title}{'' if group else ': none'}")
         for name in (n for n in vtbs if n in group):
+            unit = UNIT_TESTS.get(by_name[name].file)
             print(f"{name}\n    {group[name]}")
+            print(f"    Unit test of the block: {f'tb/unit/{unit.folder}' if unit else 'none'}")
     rtl = ROOT / "rtl"
     per_file = {str(f.relative_to(rtl)): 0 for f in sorted(rtl.rglob("*.sv"))}
     for m in chosen:
         per_file[m.file] += 1
     print("\n# mutants by file: " + ", ".join(f"{f} {n}" for f, n in per_file.items()))
-    if reasons:
+    if with_reason:
+        n = sum(m.file in UNIT_TESTS for m in with_reason)
         print(
-            f"# {len(reasons)} mutants with a reason passed {len(elfs)} programs with "
-            f"{len(PROFILES)} kinds of delays each."
+            f"# {len(with_reason)} mutants with a reason ran {len(elfs)} programs with "
+            f"{len(PROFILES)} kinds of delays each, and {n} unit tests."
         )
-    found = len(vtbs) - len(reasons)
+    found = len(vtbs) - len(with_reason)
     print(
         f"# {len(vtbs)} mutants: {found} with a test, {sum(n in EQUIVALENT for n in vtbs)} that no "
         f"program can find, {sum(n in GAPS for n in vtbs)} gaps. {len(errors)} errors."

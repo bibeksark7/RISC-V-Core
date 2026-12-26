@@ -386,7 +386,7 @@ random_tests() {
 }
 
 # mutation_report_current: running every mutant again gives the committed report. The script
-# fails if a mutant is not found as listed, or if a program finds one that has a reason
+# fails if a mutant is not found as listed, or if a program or a unit test finds one that has a reason
 # instead of a test (MUT-1 to MUT-5).
 mutation_report_current() {
     local now

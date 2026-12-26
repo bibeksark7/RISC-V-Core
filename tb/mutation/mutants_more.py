@@ -349,8 +349,13 @@ MORE_CAUGHT = [c if len(c) == 5 else (*c, "default") for c in MORE_CAUGHT]
 # Why no program can tell the mutant from the core.
 EQUIVALENT = {
     "redirect_of_ex_wins": (
-        "The mutant differs only in a cycle with both redirects. There is none: ex_redirect needs "
-        "ex_go, and ex_go needs !mem_redirect."
+        "With one redirect the fetch unit gets the same target as in the core. It gets another one "
+        "in a cycle with both redirects, or with none. Both: there is no such cycle, because "
+        "ex_redirect needs ex_go, and ex_go needs !mem_redirect. An assertion in "
+        "tb/sva/inorder_sva.sv checks this in every run. None: fetch_unit.sv reads i_redirect_pc "
+        "in three places, as the next value of pc_q, target_q and rsp_pc_q, and each of them is "
+        "under 'if (i_redirect)'. No output depends on it in any other way, so its value does not "
+        "matter without a redirect. A test in tb/mutation/tests checks these places in the source."
     ),
     "flushed_operation_accepted": (
         "The mutant differs only when an operation arrives in the cycle of a flush. The flush has "

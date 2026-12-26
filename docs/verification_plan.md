@@ -255,7 +255,8 @@ a new test or recorded here as a gap with its reason. There is no gap in the in-
 `scripts/mutation.py` runs every mutant of `tb/harness/tests/mutants.py` and `tb/mutation` with the test that
 must find it, first on the correct core and then on the mutant. An error in a block that no program can show is
 found by the unit test of the block. A mutant that behaves exactly like the core is not a gap. It needs an
-argument for that in `tb/mutation`, and every program must pass on it, so that a wrong argument fails.
+argument for that in `tb/mutation`. Every program must pass on it, and so must the unit test of its block if
+there is one, so that a wrong argument fails.
 
 ## 4. Functional coverage goals
 
