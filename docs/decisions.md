@@ -1196,3 +1196,26 @@ Two mutants showed missing tests. A load into `x0` that stalled the next instruc
 that no program checked, and `hpm_counters` now does. A divide that starts behind a multiply is wrong only if
 the first result waits for longer than a divide takes. The core never lets that happen, but the unit test of
 the block now does.
+
+---
+
+## D-064: Line coverage puts the programs and the unit tests together by source line
+
+**Decision.** The harness has one more build with Verilator's line and toggle coverage, for the programs of the
+functional coverage report. The unit tests have a mode that builds the blocks with the same options. Both are
+put together by file, line, column and kind of point. An uncovered point needs an explanation, which is found
+by the text of its line, and an explanation that fits no uncovered point is an error. Tests with a deliberate
+error in the RTL are not measured.
+
+**Alternatives.** Merging with `verilator_coverage`; explanations by line number; switching the measurement
+off around lines with comments in the RTL; only the programs, or only the unit tests.
+
+**Reason.** `verilator_coverage` keeps a block in the core apart from the same block in its unit test, because
+their hierarchies differ. A line number goes stale with every edit above it. Comments that switch coverage off
+would hide the line from the report. Some lines only run in a unit test: the second multiply/divide model
+for the formal checks is not in the core that the programs run on.
+
+Verilator counts an item of a `case` behind its last statement. If that is a `return`, the count stays 0
+although the line runs. This affects eight lines of the decoder. The explanation names the functional bins that
+are only hit if the line runs, and those bins must be hit. Rewriting the function without `return` would only
+serve the tool, and would make every proof and report of the core out of date.

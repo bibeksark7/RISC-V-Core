@@ -15,6 +15,11 @@ a failure from a run with another seed can be replayed:
 
     UNIT_SEED=1234 python -m pytest tb/unit/<block>
 
+With UNIT_COVERAGE=<folder> the blocks are built in that folder with line and toggle
+coverage, and each run of a block leaves <folder>/<block>/coverage-<n>.dat. This is for
+scripts/code_coverage.py. The tests with a deliberate error are skipped there, because only the
+real RTL is measured; the normal run has them all.
+
 A build uses at most JOBS compilers (default 2). It is made once per pytest
 run and shared by the tests that use the same sources and parameters.
 """
@@ -25,9 +30,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import cocotb_tools.runner as cocotb_runner
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-BUILD = ROOT / "build" / "unit"
+COVERAGE = os.environ.get("UNIT_COVERAGE", "")
+BUILD = Path(COVERAGE).resolve() if COVERAGE else ROOT / "build" / "unit"
+COVERAGE_ARGS = ["--coverage-line", "--coverage-toggle"] if COVERAGE else []
 LOG_LINES = 40
 
 # Reuses the compiled Verilator runtime (see the script).
@@ -116,7 +124,7 @@ def build(block: Block) -> tuple[Path, cocotb_runner.Runner]:
             hdl_toplevel=block.top,
             parameters=block.parameters,
             defines={d: 1 for d in block.defines},
-            build_args=["--assert", "-Wall"],
+            build_args=["--assert", "-Wall", *COVERAGE_ARGS],
             build_dir=build_dir,
             log_file=log,
             always=True,
@@ -135,6 +143,10 @@ def run_block(block: Block, test_module: str, test_filter: str | None = None) ->
     results = build_dir / f"{test_module}.xml"
     results.unlink(missing_ok=True)
     problem = ""
+    plusargs = []
+    if COVERAGE:
+        number = len(list(build_dir.glob("coverage-*.dat")))
+        plusargs = [f"+verilator+coverage+file+{build_dir / f'coverage-{number}.dat'}"]
     try:
         runner.test(
             hdl_toplevel=block.top,
@@ -142,6 +154,7 @@ def run_block(block: Block, test_module: str, test_filter: str | None = None) ->
             build_dir=build_dir,
             seed=seed,
             test_filter=test_filter,
+            plusargs=plusargs,
             results_xml=str(results),
             log_file=log,
         )
@@ -168,6 +181,8 @@ def run_block(block: Block, test_module: str, test_filter: str | None = None) ->
 
 def check_error_is_caught(block: Block, error: RtlError, test_module: str) -> None:
     """The tests must fail in simulation on the block with the error."""
+    if COVERAGE:
+        pytest.skip("coverage is measured on the real RTL only")
     changed = Block(block.top, block.sources, block.parameters, block.defines, error)
     try:
         run_block(changed, test_module)
