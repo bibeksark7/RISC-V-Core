@@ -4,6 +4,9 @@ build_mutants() copies rtl/ once per mutant, makes the change and builds the
 harness from the copy, JOBS at a time (an environment variable, default 2). A
 change whose text does not occur exactly once in its file is an error, so a mutant
 cannot silently disappear when the RTL changes.
+
+CAUGHT says which program must find each mutant, and how. The harness tests
+(test_core.py) and the mutation report (scripts/mutation.py) both use it.
 """
 
 import os
@@ -293,6 +296,118 @@ MUTANTS = [
 ]
 
 
+# mutant, program, exit status, message. A request error is found by the memory
+# model in the same cycle, so the status is the harness's (3), and the assertion
+# prints its message (spec 11.5).
+CAUGHT = [
+    ("discard_removed", "hello0", "assertion", "SVA-4: a stale fetch response reached decode"),
+    (
+        "fetch_request_withdrawn",
+        "hello0",
+        "error",
+        "MEM-1: a waiting fetch request was changed or withdrawn",
+    ),
+    (
+        "data_request_withdrawn",
+        "rv32ui-p-sw",
+        "error",
+        "MEM-1: a waiting data request was changed or withdrawn",
+    ),
+    ("data_request_repeated", "rv32ui-p-ld_st", "error", "MEM-1: too many data requests in flight"),
+    (
+        "store_leaves_before_its_response",
+        "rv32ui-p-sw",
+        "assertion",
+        "SVA-4: a data response does not belong to the instruction in WB",
+    ),
+    (
+        "store_leaves_before_its_response",
+        "fence_i",
+        "assertion",
+        "inorder_sva: FENCE.I did not wait for the data port",
+    ),
+    (
+        "disabled_rvfi_not_zero",
+        "hello0",
+        "assertion",
+        "SVA-3: an RVFI output is not 0 although the port is disabled",
+    ),
+    (
+        "load_use_counted_during_memory_stall",
+        "rv32ui-p-ld_st",
+        "assertion",
+        "inorder_sva: one cycle counts as two kinds of stall",
+    ),
+    ("fence_i_does_not_restart", "fence_i", "mismatch", "insn: core 00100513 spike 00b00513"),
+    ("divide_by_zero_negated", "div_corners", "mismatch", "rd_wdata: core 00000001 spike ffffffff"),
+    ("waiting_operand_not_kept", "div_corners", "mismatch", "rs1_rdata: core"),
+    ("no_forwarding_mem_rs1", "hazards", "mismatch", "rs1_rdata: core"),
+    ("no_forwarding_mem_rs2", "hazards", "mismatch", "rs2_rdata: core"),
+    ("no_forwarding_wb_rs1", "hazards", "mismatch", "rs1_rdata: core"),
+    ("no_forwarding_wb_rs2", "hazards", "mismatch", "rs2_rdata: core"),
+    ("load_data_not_waited_for", "hazards", "mismatch", "rs1_rdata: core"),
+    ("load_use_stall_removed", "hpm_counters", "fail", "FAIL exit code 63"),
+    ("wrong_path_not_dropped", "branches", "mismatch", "pc_rdata: core"),
+    ("muldiv_result_not_waited_for", "hazards", "mismatch", "rd_wdata: core"),
+    ("csr_does_not_restart", "csr_restart", "mismatch", "trap: core 1 spike 0"),
+    ("mtval_has_all_32_bits", "trap_causes", "mismatch", "csr.mtval.wdata (W2): core ffff0000"),
+    (
+        "load_fault_before_misaligned",
+        "trap_causes",
+        "mismatch",
+        "csr.mcause.wdata (W2): core 00000005 spike 00000004",
+    ),
+    (
+        "store_fault_before_misaligned",
+        "trap_causes",
+        "mismatch",
+        "csr.mcause.wdata (W2): core 00000007 spike 00000006",
+    ),
+    ("trap_does_not_drop_ex", "trap_precision", "mismatch", "insn: core 00d42423 spike 02d68f33"),
+    (
+        "dropped_multiply_keeps_running",
+        "trap_precision",
+        "assertion",
+        "inorder_sva: a cycle without an instruction counts as no stall",
+    ),
+    ("dropped_multiply_keeps_running", "csr_restart", "mismatch", "rd_wdata: core"),
+    (
+        "mret_does_not_set_mpie",
+        "trap_return",
+        "mismatch",
+        "csr.mstatus.wdata (W2): core 00001800 spike 00001880",
+    ),
+    ("extra_csr_addresses", "csr_sweep", "mismatch", "trap: core 0 spike 1"),
+    ("mtvec_bit_1_writable", "csr_sweep", "mismatch", "csr.mtvec.rdata (R1): core ffffffff"),
+    ("marchid_not_zero", "csr_reset", "fail", "FAIL exit code 28"),
+    ("hpm_counters_not_reset", "csr_reset", "fail", "FAIL exit code 103"),
+    ("event_id_off_by_one", "csr_reset", "fail", "FAIL exit code 303"),
+    ("minstret_counts_traps", "counters", "mismatch", "csr.minstret.rdata (R2): core"),
+    ("mcycle_has_no_carry", "counters", "fail", "FAIL exit code 60"),
+    ("mcycleh_write_clears_mcycle", "counters", "fail", "FAIL exit code 46"),
+    ("hpm_high_half_not_written", "hpm_counters", "fail", "FAIL exit code 23"),
+    ("trapping_jump_counted_as_flush", "hpm_counters", "fail", "FAIL exit code 101"),
+    ("mret_not_counted", "hpm_counters", "fail", "FAIL exit code 113"),
+    ("stall_events_swapped", "hpm_counters", "fail", "FAIL exit code 204"),
+    (
+        "operand_wait_not_counted",
+        "hpm_counters",
+        "assertion",
+        "inorder_sva: a cycle without an instruction counts as no stall",
+    ),
+    ("region_one_byte_too_long", "pma_bounds", "error", "dmem: cycle"),
+    ("fetch_not_checked", "pma_bounds", "error", "bus error: fetch block at 0x81000000"),
+    ("store_not_checked", "pma_bounds", "error", "bus error: access at 0x7ffffffc"),
+    ("byte_store_wrong_on_lane_3", "rv32ui-p-sb", "mismatch", "rd_wdata: core"),
+]
+# The delays that show the error, if not the default ones.
+DELAYS = {
+    ("store_leaves_before_its_response", "rv32ui-p-sw"): "slow",
+    ("store_leaves_before_its_response", "fence_i"): "slow",
+    ("dropped_multiply_keeps_running", "csr_restart"): "no-delay",
+}
+
+
 def changed_sources(m: Mutant) -> dict[Path, str]:
     """Every file of rtl/, by its path under rtl/, with the mutant's change."""
     files = {f.relative_to(ROOT / "rtl"): f.read_text() for f in (ROOT / "rtl").rglob("*.sv")}
@@ -328,6 +443,10 @@ def build_mutants(names: Iterable[str] | None = None) -> dict[str, Mutant]:
     wanted = {m.name: m for m in MUTANTS}
     if names is not None:
         wanted = {name: wanted[name] for name in names}
-    with ThreadPoolExecutor(max_workers=int(os.environ.get("JOBS", "2"))) as pool:
-        list(pool.map(build, wanted.values()))
+    build_all(wanted.values())
     return wanted
+
+
+def build_all(mutants: Iterable[Mutant]) -> None:
+    with ThreadPoolExecutor(max_workers=int(os.environ.get("JOBS", "2"))) as pool:
+        list(pool.map(build, mutants))

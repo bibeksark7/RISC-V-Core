@@ -1172,3 +1172,27 @@ them are not zero.
 does nothing on this core. Seven tests are built although their whole body is switched off without supervisor
 mode. Marking them, and measuring that the mark is right, keeps them from being taken for evidence. When
 Phase 10 adds that mode, the marks no longer fit and the run fails until the list is corrected.
+
+---
+
+## D-063: The mutation report runs named tests, and checks its excuses
+
+**Decision.** Each mutant is listed with a named test, how the run must end and the message it must show. The
+report runs each of these tests on the correct core as well. A mutant without a test needs either a reason why
+the gap is accepted or an argument why nothing can tell it from the core. Then every directed program, every
+riscv-test that applies and one random program of each profile run on it with all three kinds of memory delays,
+and all must pass. The mutants that ran in every push still do; the others run only in the full workflow.
+
+**Alternatives.** Generating mutants automatically; counting a mutant as found when any test fails; running
+every test on every mutant; one list for both workflows.
+
+**Reason.** A generated mutant has no expected test, and most of the work would go into sorting out those that
+change nothing. "Any test fails" hides that the test meant for an error does not find it. A run that must end in
+one way, with one message, also shows that the error is found for the right reason. An argument that a mutant
+changes nothing is easy to get wrong, so programs try to disprove it. They cannot prove it, which is why the
+argument is in the report.
+
+Two mutants showed missing tests. A load into `x0` that stalled the next instruction changed only a counter
+that no program checked, and `hpm_counters` now does. A divide that starts behind a multiply is wrong only if
+the first result waits for longer than a divide takes. The core never lets that happen, but the unit test of
+the block now does.
