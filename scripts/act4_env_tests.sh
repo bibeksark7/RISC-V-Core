@@ -32,14 +32,20 @@ act4_env_attempt() {
 }
 
 act4_env_checksum_checked() {
-    local dir rc=0 name pids=()
+    local dir rc=0 name running=0
     dir="$(mktemp -d)"
     for name in wrong_uv_build wrong_package no_wheel; do
+        # Two at a time.
+        if [[ "$running" -eq 2 ]]; then
+            wait -n || rc=1
+            running=1
+        fi
         act4_env_attempt "$dir" "$name" &
-        pids+=($!)
+        running=$((running + 1))
     done
-    for name in "${pids[@]}"; do
-        wait "$name" || rc=1
+    while [[ "$running" -gt 0 ]]; do
+        wait -n || rc=1
+        running=$((running - 1))
     done
     rm -r "$dir"
     return "$rc"

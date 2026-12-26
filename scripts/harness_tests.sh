@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Runs the harness tests in tb/harness/tests, one pytest process per file, two
 # at a time. "make -C tb/harness test" builds the harness and then runs this.
+# The mutants that the tests need are built first, JOBS at a time (default 2), so that
+# no test file builds with several jobs while another one runs.
 #
 #   scripts/harness_tests.sh <python interpreter>
 #
@@ -10,6 +12,12 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 export python="$1"
+
+# The make that runs this passes its JOBS on in MAKEFLAGS, where it would win over JOBS=1 below.
+unset MAKEFLAGS MFLAGS
+
+PYTHONPATH=tb/harness/tests "$python" -c 'import mutants; mutants.build_mutants()'
+export JOBS=1
 
 run_file() {
     local out status=0
