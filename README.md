@@ -1,4 +1,4 @@
-# rv-ooo-core
+# RISC-V-Core
 
 A RISC-V processor in SystemVerilog, built and verified in steps. The goal is a 2-wide out-of-order
 core. **What exists today is the first step: a 5-stage in-order RV32IM core, complete and verified in
@@ -82,8 +82,8 @@ The reports were made on Ubuntu 26.04, x86-64, with Python 3.14. The scripts ins
 `~/tools`, or in `$TOOLS_DIR` if it is set. Spike and Verilator are built from source.
 
 ```sh
-git clone --recurse-submodules https://github.com/bibeksark7/rv-ooo-core.git
-cd rv-ooo-core
+git clone --recurse-submodules https://github.com/bibeksark7/RISC-V-Core.git
+cd RISC-V-Core
 
 sudo apt-get install build-essential git curl gh python3-venv shellcheck iverilog \
     gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf \
