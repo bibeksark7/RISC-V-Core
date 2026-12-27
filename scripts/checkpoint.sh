@@ -184,8 +184,9 @@ archive_checksum_checked() {
     return "$rc"
 }
 
+# rtl_checks: one module at a time, because Yosys starts one more process for ABC.
 rtl_checks() {
-    "$PROJECT_VENV/bin/python" scripts/check_rtl.py
+    "$PROJECT_VENV/bin/python" scripts/check_rtl.py --jobs 1
 }
 
 # unit_tests: the cocotb block tests, and the tests of the RTL checks (at most

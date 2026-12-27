@@ -15,13 +15,15 @@ per line: a module, then NAME=VALUE for a parameter or +NAME for a macro that is
 defined. Text after # is a comment.
 
 Packages are read first, in an order that satisfies their imports. At most
---jobs modules are checked at a time (default 2). Exits 1 if any check fails.
+--jobs modules are checked at a time (default JOBS, or 2). Each may have Yosys and the
+ABC process that it starts running for a moment at the same time. Exits 1 if any check fails.
 
 Usage (after `source scripts/tool_env.sh`):
     python scripts/check_rtl.py [--jobs N] [FOLDER ...]
 """
 
 import argparse
+import os
 import re
 import subprocess
 import sys
@@ -86,8 +88,12 @@ def read_configurations(folders: list[Path], modules: set[str]) -> list[tuple[st
 
 
 def run(cmd: list[str]) -> tuple[bool, str]:
+    # Yosys would start an ABC process for every processor, for each of the jobs.
+    env = os.environ | {"YOSYS_MAX_THREADS": "1"}
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_S, cwd=ROOT)
+        r = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=TIMEOUT_S, cwd=ROOT, env=env
+        )
     except subprocess.TimeoutExpired:
         return False, f"no result after {TIMEOUT_S} s"
     return r.returncode == 0, r.stdout + r.stderr
@@ -121,7 +127,7 @@ def synthesize(top: str, settings: list[str], sources: list[Path]) -> tuple[bool
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--jobs", type=int, default=2)
+    ap.add_argument("--jobs", type=int, default=int(os.environ.get("JOBS", "2")))
     ap.add_argument("folders", nargs="*", type=Path, default=[ROOT / "rtl"])
     args = ap.parse_args()
 
