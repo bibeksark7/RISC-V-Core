@@ -1225,3 +1225,20 @@ although the line runs. A test shows this with a small module, so a later versio
 items makes the test fail. This affects eight lines of the decoder. The explanation names the functional bins that
 are only hit if the line runs, and those bins must be hit. Rewriting the function without `return` would only
 serve the tool, and would make every proof and report of the core out of date.
+
+---
+
+## D-065: The waveform target has its own small simulation program
+
+**Decision.** `make -C tb/wave` builds the core with FST tracing and a simulation program of its own. It uses the
+harness's memory model, program loader and exit handling, but not Spike. A module bound to the core finds the
+first forwarding event and the first load-use stall and reports them, and the program prints the time windows.
+Neither CI nor a checkpoint runs the target.
+
+**Alternatives.** Tracing as an option of the harness; time windows written down by hand; a script that searches
+the finished file.
+
+**Reason.** The reports name the git tree of `tb/harness`, so an option there would make five of them out of date
+for a picture. Windows found from the signals stay right when a program changes. A search in the finished file
+needs a converter that the tool setup does not install. The forwarding event is one in which the register file,
+WB and MEM hold three different values of the register, because it shows that the newest one wins.

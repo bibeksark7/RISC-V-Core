@@ -152,10 +152,11 @@ python scripts/act4_compliance.py      # run them
 | `tb/formal` | riscv-formal setup |
 | `tb/act4` | compliance test setup |
 | `tb/cov`, `tb/mutation` | coverage model, deliberate errors |
+| `tb/wave` | waveform of a program, for looking at the pipeline ([notes](docs/waveform_notes.md)) |
 | `sw` | startup code, hello-world, directed programs, build of riscv-tests |
 | `scripts` | tool setup, test runners, checkpoint |
 | `reports` | results, made by the scripts |
-| `docs` | specification, verification plan, decisions, bug log |
+| `docs` | specification, verification plan, decisions, bug log, notes for waveforms and diagrams |
 | `third_party` | submodules |
 
 ## Licenses
