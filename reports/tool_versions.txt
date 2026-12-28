@@ -3,6 +3,7 @@
 ## RISC-V toolchain
 riscv64-unknown-elf-gcc: riscv64-unknown-elf-gcc (14.2.0+19) 14.2.0
 riscv64-unknown-elf-as: GNU assembler (2.45.50.20251209-1ubuntu1+7build1) 2.45.50.20251209
+picolibc: 1.8.10
 
 ## Reference models
 spike: Spike RISC-V ISA Simulator 1.1.1-dev
@@ -69,5 +70,7 @@ packages:
 shellcheck: 0.11.0
 
 ## Submodules (committed pins)
+third_party/coremark: 96a71e474305e2ba177bcc5427a46f5429582bc8
+third_party/embench-iot: 0466a18e4f6b47e19598d7c6ba72916d54b68f65
 third_party/riscv-formal: c992aa61fdfe0846c5ed90324c596202a1c69b76
 third_party/riscv-tests: fbf2e99730936310d54ed356467d2178d05d3328

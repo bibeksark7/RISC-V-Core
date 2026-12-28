@@ -4,3 +4,9 @@
 [submodule "third_party/riscv-formal"]
 	path = third_party/riscv-formal
 	url = https://github.com/YosysHQ/riscv-formal.git
+[submodule "third_party/coremark"]
+	path = third_party/coremark
+	url = https://github.com/eembc/coremark.git
+[submodule "third_party/embench-iot"]
+	path = third_party/embench-iot
+	url = https://github.com/embench/embench-iot.git
