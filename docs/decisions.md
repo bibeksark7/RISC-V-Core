@@ -1255,9 +1255,9 @@ console and one piece of code that reads the counters. `main()` keeps its name.
 
 **Reason.** A score means something only if the measured code is the code that others measure. CoreMark checks this
 itself with checksums, and its name may not be used for changed sources. Embench has a license (GPL version 3) that
-does not mix with this repository's files. Embench 2.0 exists only as release candidates. GCC optimizes a function
-called `main` differently, and Dhrystone's measured loop is in it, so a common wrapper that renames it would change
-the score.
+does not mix with this repository's files. Embench 2.0 exists only as release candidates. `main()` is not renamed
+because GCC treats a function of that name in a special way, and Dhrystone's measured loop is in it. With this compiler
+a renamed `main()` gave the same number of cycles, so this is only a precaution.
 
 ---
 
@@ -1269,10 +1269,10 @@ are linked with the release build of picolibc. The report names all three.
 **Alternatives.** Only the flags with the best score; the default build of picolibc; string functions of our own.
 
 **Reason.** Later cores are compared with this one, which needs flags that do not change. The second CoreMark is close
-to what most published scores use. The library matters more than expected: its default build is compiled for size and
-compares strings byte by byte, which makes Dhrystone and `statemate` in Embench clearly slower. The speed of
-the core is measured here, so the library built for speed is the right one, but a score without the name of its
-library cannot be compared.
+to what most published scores use. The library matters more than expected: its default build is compiled for size, and
+its `strcmp()` and `memset()` work byte by byte. The first makes Dhrystone clearly slower, the second `statemate` in
+Embench. The speed of the core is measured here, so the library built for speed is the right one, but a score without
+the name of its library cannot be compared.
 
 ---
 
@@ -1297,8 +1297,8 @@ them with a checked run. A clock chosen to make the run short would follow the r
 
 **Decision.** At the end of each run the program prints `mcycle` and `minstret`, and the runner compares them with the
 cycles and instructions that the simulator counted. The difference must be small, and with the one-cycle memory it may
-vary by at most 2 between the programs, because the linker shortens some address calculations. With that memory the retired instructions and the four kinds of stall cycles must also
-add up to the cycles.
+vary by at most 2 between the programs, because the linker shortens some address calculations. With that memory the
+retired instructions and the four kinds of stall cycles must also add up to the cycles.
 
 **Alternatives.** Trusting the counter tests of Phase 2; a monitor in the simulation that records each read.
 
