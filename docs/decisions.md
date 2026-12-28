@@ -1242,3 +1242,68 @@ the finished file.
 for a picture. Windows found from the signals stay right when a program changes. A search in the finished file
 needs a converter that the tool setup does not install. The forwarding event is one in which the register file,
 WB and MEM hold three different values of the register, because it shows that the newest one wins.
+
+---
+
+## D-066: Benchmark sources come from submodules and are not changed
+
+**Decision.** CoreMark v1.02 and Embench 1.0 are submodules, and Dhrystone is the copy in riscv-tests. Only the few
+functions that a suite needs from its environment are ours (`sw/benchmarks`). They share one startup file, one
+console and one piece of code that reads the counters. `main()` keeps its name.
+
+**Alternatives.** Copies of the sources in this repository; Embench 2.0; another Dhrystone.
+
+**Reason.** A score means something only if the measured code is the code that others measure. CoreMark checks this
+itself with checksums, and its name may not be used for changed sources. Embench has a license (GPL version 3) that
+does not mix with this repository's files. Embench 2.0 exists only as release candidates. GCC optimizes a function
+called `main` differently, and Dhrystone's measured loop is in it, so a common wrapper that renames it would change
+the score.
+
+---
+
+## D-067: One set of flags for every core, and the C library's release build
+
+**Decision.** Everything is compiled with `-O2`. CoreMark is measured once more with `-O3 -funroll-loops`. The programs
+are linked with the release build of picolibc. The report names all three.
+
+**Alternatives.** Only the flags with the best score; the default build of picolibc; string functions of our own.
+
+**Reason.** Later cores are compared with this one, which needs flags that do not change. The second CoreMark is close
+to what most published scores use. The library matters more than expected: its default build is compiled for size and
+compares strings byte by byte, which makes Dhrystone and `statemate` in Embench clearly slower. The speed of
+the core is measured here, so the library built for speed is the right one, but a score without the name of its
+library cannot be compared.
+
+---
+
+## D-068: Scores come from the run in lockstep, except the long runs of CoreMark
+
+**Decision.** Every program runs in lockstep with Spike with a memory that answers in one cycle, and this run gives its
+score. A second run without Spike uses the random delays. CoreMark requires at least 10 seconds, so it also runs for
+more than 500 million cycles without Spike, with each of its two sets of seeds. The clock of 50 MHz that turns cycles
+into seconds is an assumption. An iteration of the long run must take as many cycles as one of the short run, within
+0.2%.
+
+**Alternatives.** The long runs in lockstep; only short runs; a lower assumed clock, for which a short run would last 10
+seconds.
+
+**Reason.** The number that is reported should come from a run in which every instruction was checked. That is not
+practical for the long runs, because Spike makes a run much slower, so the comparison of the iterations connects
+them with a checked run. A clock chosen to make the run short would follow the rule only in its wording.
+
+---
+
+## D-069: The counters are checked before a score is believed
+
+**Decision.** At the end of each run the program prints `mcycle` and `minstret`, and the runner compares them with the
+cycles and instructions that the simulator counted. The difference must be small, and with the one-cycle memory it may
+vary by at most 2 between the programs, because the linker shortens some address calculations. With that memory the retired instructions and the four kinds of stall cycles must also
+add up to the cycles.
+
+**Alternatives.** Trusting the counter tests of Phase 2; a monitor in the simulation that records each read.
+
+**Reason.** Every score is a counter value, and lockstep cannot check `mcycle`, because Spike gets it from the core. The
+programs differ a lot in length, and a difference that is nearly the same for all of them shows that the counter neither
+misses nor adds cycles. Two cores with a deliberate counter error pass in lockstep and are found by
+these checks. The sum does not hold with slower memory: an empty place in the pipeline can close up behind an
+instruction that waits for data, so its cycle counts as a stall although it costs nothing in the end.

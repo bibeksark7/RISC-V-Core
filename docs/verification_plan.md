@@ -258,6 +258,18 @@ found by the unit test of the block. A mutant that behaves exactly like the core
 argument for that in `tb/mutation`. Every program must pass on it, and so must the unit test of its block if
 there is one, so that a wrong argument fails.
 
+### 3.12 Benchmarks and FPGA build (Phase 4)
+
+| ID | Feature | Method | Pass criterion / coverage | Phase | Status |
+|---|---|---|---|---|---|
+| PERF-1 | Benchmark results | CoreMark, Dhrystone and all 19 programs of Embench in lockstep with Spike, and again with random memory delays; the long runs of CoreMark without Spike | the suite's own check of the result passes; every instruction compared in lockstep; three cores with an error each make a program of one suite fail its own check | 4 | done (`reports/benchmarks_inorder.txt`, `tb/benchmarks/tests`) |
+| PERF-2 | Counters behind the scores | `mcycle` and `minstret` at the end of each program against the counts of the simulator; instructions plus stall cycles against cycles | the same small difference for every program, within 2; the parts add up; two cores with a counter error that lockstep cannot see are found | 4 | done (`tb/benchmarks/tests`) |
+| PERF-3 | Benchmark report | the report is made again and compared | same report; it names the sources, the compiler, its flags and the C library; a missing program, a run of CoreMark that is too short and uncommitted sources are refused | 4 | done (`scripts/benchmarks.py`, `tb/benchmarks/tests`) |
+| SOC-1 | UART and on-chip RAM | cocotb tests with a Python model | model match; mutants with a wrong byte enable, a wrong bit time and a repeated response are found | 4 | planned |
+| SOC-2 | System on chip | CoreMark on the whole SoC in simulation, output read from the UART pin | same number of cycles as on the harness with the one-cycle memory | 4 | planned |
+| FPGA-1 | FPGA build | reports of the vendor tool, checked against the current sources | no negative slack in any corner, no unconstrained path, every warning explained | 4 | planned |
+| FPGA-2 | Run on the board | CoreMark on the DE10-Lite, serial output compared with the simulation | same output and cycle count, confirmed on the board | 4 | planned |
+
 ## 4. Functional coverage goals
 
 Collected in the harness from RVFI and from internal signals exposed for coverage. Goals are 100%
