@@ -424,6 +424,24 @@ act4_tests() {
     "$PROJECT_VENV/bin/python" -m pytest -q -p no:cacheprovider tb/act4/tests
 }
 
+# benchmark_report_current: running every benchmark again gives the committed report. The
+# script fails if a result is wrong, if the counters disagree with the simulator, or if a
+# program is missing (PERF-1 to PERF-3).
+benchmark_report_current() {
+    local now
+    now="$("$PROJECT_VENV/bin/python" scripts/benchmarks.py --report)" || { grep '^BAD' <<<"$now"; return 1; }
+    diff -u reports/benchmarks_inorder.txt - <<<"$now"
+}
+
+benchmark_tests() {
+    "$PROJECT_VENV/bin/python" -m pytest -q -p no:cacheprovider tb/benchmarks/tests
+}
+
+# coremark_unchanged: CoreMark's own check of the sources that a port may not change.
+coremark_unchanged() {
+    make -s -C third_party/coremark check
+}
+
 # ----------------------------------------------------------------- phases
 
 phase0() {
@@ -499,6 +517,15 @@ phase3() {
     check "every phase 3 row of the verification plan is closed" rows_closed 3
 }
 
+# Phase 4 repeats every phase 3 check, then adds its own.
+phase4() {
+    phase3
+    check "CoreMark sources are unchanged" coremark_unchanged
+    check "every benchmark passes in simulation, report reproducible" benchmark_report_current
+    check "wrong results, wrong counters and missing benchmarks fail" benchmark_tests
+    check "every phase 4 row of the verification plan is closed" rows_closed 4
+}
+
 # ------------------------------------------------------------------- main
 
 if [[ $# -ne 1 ]]; then
@@ -512,6 +539,7 @@ case "$phase" in
 1) phase1 ;;
 2) phase2 ;;
 3) phase3 ;;
+4) phase4 ;;
 *)
     echo "checkpoint: phase $phase has no checks defined yet" >&2
     exit 2

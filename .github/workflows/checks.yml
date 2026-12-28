@@ -2,7 +2,7 @@
 # full always runs everything ci runs. It has no triggers or concurrency group
 # of its own: a group here would make the two workflows cancel each other.
 # Grows phase by phase: RTL lint, unit tests, ISA tests, short co-simulation, samples
-# of the formal checks and of the random programs.
+# of the formal checks, of the random programs and of the benchmarks.
 name: checks
 
 on:
@@ -63,7 +63,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf \
+            gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf picolibc-riscv64-unknown-elf \
             device-tree-compiler libboost-regex-dev libboost-system-dev \
             autoconf flex bison libfl2 libfl-dev zlib1g-dev help2man
 
@@ -140,6 +140,11 @@ jobs:
       # The whole list of seeds runs in the full workflow.
       - name: Random programs, a sample
         run: python scripts/random_programs.py --sample 1
+
+      # The other benchmarks and the long runs are in the full workflow. The compiler here is
+      # older than that of the report, so the score differs.
+      - name: Benchmarks, a sample
+        run: python scripts/benchmarks.py coremark-short
 
       - name: Injected-error results
         if: always()
