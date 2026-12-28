@@ -38,7 +38,8 @@ are not built.
 | In-order RV32IM core | done and verified |
 | Interrupts | planned. The inputs exist but are unused, and WFI does nothing |
 | FPGA build | planned. The core has not run on hardware |
-| Benchmarks, clock frequency and area | planned. There are no results yet |
+| Benchmarks | CoreMark, Dhrystone and Embench run in simulation, with a memory model that answers in one cycle ([report](reports/benchmarks_inorder.txt)) |
+| Clock frequency and area | planned. There are no results yet |
 | Out-of-order, 2-wide core | planned. Specified in `docs/spec.md`, no RTL yet |
 | Branch prediction, caches, supervisor mode | planned |
 
@@ -86,7 +87,7 @@ git clone --recurse-submodules https://github.com/bibeksark7/RISC-V-Core.git
 cd RISC-V-Core
 
 sudo apt-get install build-essential git curl gh python3-venv shellcheck iverilog \
-    gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf \
+    gcc-riscv64-unknown-elf binutils-riscv64-unknown-elf picolibc-riscv64-unknown-elf \
     device-tree-compiler libboost-regex-dev libboost-system-dev \
     autoconf flex bison libfl2 libfl-dev zlib1g-dev help2man \
     ruby ruby-dev libgmp-dev
@@ -136,6 +137,7 @@ python scripts/mutation.py             # mutation testing
 python scripts/formal_checks.py        # riscv-formal
 scripts/build_act4_tests.sh            # build the compliance tests
 python scripts/act4_compliance.py      # run them
+python scripts/benchmarks.py           # CoreMark, Dhrystone, Embench
 ```
 
 ## Repository map
@@ -152,8 +154,9 @@ python scripts/act4_compliance.py      # run them
 | `tb/formal` | riscv-formal setup |
 | `tb/act4` | compliance test setup |
 | `tb/cov`, `tb/mutation` | coverage model, deliberate errors |
+| `tb/benchmarks` | tests of the benchmark runner |
 | `tb/wave` | waveform of a program, for looking at the pipeline ([notes](docs/waveform_notes.md)) |
-| `sw` | startup code, hello-world, directed programs, build of riscv-tests |
+| `sw` | startup code, hello-world, directed programs, build of riscv-tests, benchmark ports |
 | `scripts` | tool setup, test runners, checkpoint |
 | `reports` | results, made by the scripts |
 | `docs` | specification, verification plan, decisions, bug log, notes for waveforms and diagrams |
@@ -167,6 +170,8 @@ This project is under the [MIT license](LICENSE). It uses the following, which k
 |---|---|
 | [riscv-tests](https://github.com/riscv-software-src/riscv-tests) | BSD-3-Clause |
 | [riscv-formal](https://github.com/YosysHQ/riscv-formal) | ISC |
+| [CoreMark](https://github.com/eembc/coremark) | Apache-2.0, with an agreement on the use of the CoreMark trademark |
+| [Embench](https://github.com/embench/embench-iot) | GPL-3.0-or-later; some programs also under other licenses |
 
 The patch in `tb/formal/patches` quotes a few lines of riscv-formal.
 
@@ -187,4 +192,4 @@ The tools are not part of this repository. The setup scripts pin these:
 | packaging | Apache-2.0 or BSD-2-Clause |
 
 Some of these contain or install further packages with licenses of their own. GCC, binutils, the device
-tree compiler, Icarus Verilog, ShellCheck and Ruby come from the distribution.
+tree compiler, Icarus Verilog, ShellCheck, Ruby and picolibc come from the distribution.
