@@ -442,6 +442,12 @@ coremark_unchanged() {
     make -s -C third_party/coremark check
 }
 
+# fpga_trial_current: the trial compile was made from the core in this commit. Quartus is not
+# needed for this.
+fpga_trial_current() {
+    "$PROJECT_VENV/bin/python" scripts/fpga_core_trial.py --check
+}
+
 # ----------------------------------------------------------------- phases
 
 phase0() {
@@ -523,6 +529,7 @@ phase4() {
     check "CoreMark sources are unchanged" coremark_unchanged
     check "every benchmark passes in simulation, report reproducible" benchmark_report_current
     check "wrong results, wrong counters and missing benchmarks fail" benchmark_tests
+    check "trial compile report belongs to the current core" fpga_trial_current
     check "every phase 4 row of the verification plan is closed" rows_closed 4
 }
 

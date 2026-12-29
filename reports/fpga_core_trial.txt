@@ -1,0 +1,416 @@
+# made by: python scripts/fpga_core_trial.py --report
+# rtl/common: 41247f5410f74a621f5567deecd006ebbf62e6d2
+# rtl/inorder: 5b9ddfdab9e044fd09c3a4e5bc2216e47c32b9fd
+# rtl/priv: 1336432196291eb0dd9ffeeadfb356ecda689fda
+# fpga/core_trial: 982b94e9a5d6cf9d7bb833b3067442bcfe7aa86d
+# scripts/fpga_core_trial.py: 73037c737f9844536ab0342ff49fc45e2cb56268
+# Quartus: 22.1std.0 Build 915 10/25/2022 SC Lite Edition
+# device: 10M50DAF484C7G, fitter seed 1
+#
+# The core alone, compiled for the FPGA of the DE10-Lite. These numbers come from
+# the timing analysis of the tool. The core has not run on a board.
+# core-50MHz: a register on every port. core-limit: the same with a clock that is
+# too fast on purpose. ram-*: 128 KiB of block RAM answers instead. ram-effort: with the
+# optimization mode "Aggressive Performance"; all others have the default, "Balanced".
+
+Timing (slack in ns, negative means too slow; the slower corner decides)
+
+build         clock  corner                   setup    hold   pulse      MHz
+core-50MHz    50.00  Slow 1200mV 85C Model    1.439   0.342   9.494    53.88
+core-50MHz    50.00  Slow 1200mV 0C Model     2.638   0.306   9.515    57.60
+core-50MHz    50.00  Fast 1200mV 0C Model    11.640   0.148   9.469   119.62
+core-limit    66.67  Slow 1200mV 85C Model   -2.335   0.324   6.995    57.69
+core-limit    66.67  Slow 1200mV 0C Model    -0.656   0.290   7.015    63.87
+core-limit    66.67  Fast 1200mV 0C Model     7.589   0.142   6.941   134.93
+ram-50MHz     50.00  Slow 1200mV 85C Model   -2.960   0.260   9.492    43.55
+ram-50MHz     50.00  Slow 1200mV 0C Model    -0.996   0.265   9.515    47.63
+ram-50MHz     50.00  Fast 1200mV 0C Model    10.111   0.105   9.406   101.12
+ram-effort    50.00  Slow 1200mV 85C Model   -1.500   0.323   9.526    46.51
+ram-effort    50.00  Slow 1200mV 0C Model     0.337   0.290   9.551    50.86
+ram-effort    50.00  Fast 1200mV 0C Model    10.763   0.140   9.406   108.26
+ram-40MHz     40.00  Slow 1200mV 85C Model    1.903   0.264  11.989    43.30
+ram-40MHz     40.00  Slow 1200mV 0C Model     3.774   0.271  12.016    47.11
+ram-40MHz     40.00  Fast 1200mV 0C Model    15.113   0.098  11.906   101.14
+
+MHz: the highest clock of that placement in that corner.
+
+Highest clock over all corners
+  core-50MHz    53.88 MHz
+  core-limit    57.69 MHz
+  ram-50MHz     43.55 MHz
+  ram-effort    46.51 MHz
+  ram-40MHz     43.30 MHz
+
+Paths without a constraint
+  core-50MHz     0
+  core-limit     0
+  ram-50MHz      0
+  ram-effort     0
+  ram-40MHz      0
+
+Worst setup slack by the place where a path starts, slowest corner
+  core-50MHz  data port response      1.489
+  core-50MHz  fetch response          2.080
+  core-50MHz  inside the core         1.439
+  core-limit  data port response     -2.214
+  core-limit  fetch response         -1.315
+  core-limit  inside the core        -2.335
+  ram-50MHz   data port response      4.331
+  ram-50MHz   fetch response          9.313
+  ram-50MHz   block RAM              -2.960
+  ram-50MHz   inside the core        -0.701
+  ram-effort  data port response      5.632
+  ram-effort  fetch response         10.057
+  ram-effort  block RAM              -1.500
+  ram-effort  inside the core         0.883
+  ram-40MHz   data port response     10.406
+  ram-40MHz   fetch response         15.354
+  ram-40MHz   block RAM               1.903
+  ram-40MHz   inside the core         5.214
+
+Worst setup slack by the place where a path ends, slowest corner
+  core-50MHz  performance counters    1.439
+  core-50MHz  everything else         1.453
+  core-limit  performance counters   -2.335
+  core-limit  everything else        -1.684
+  ram-50MHz   performance counters   -2.960
+  ram-50MHz   everything else        -2.121
+  ram-effort  performance counters   -1.500
+  ram-effort  everything else        -0.642
+  ram-40MHz   performance counters    1.903
+  ram-40MHz   everything else         3.212
+
+Critical path of each build, slowest corner
+(time since the clock edge at the first register; each delay with the wire before it)
+
+  core-50MHz: slack 1.439 ns, 15 levels of logic
+    from u_fetch_unit.count_q[1]
+    to   u_csr_file.hpm_q[0][63]
+         ns     +ns  point
+      0.207   0.207  u_fetch_unit.count_q[1]
+      1.602   1.395  u_fetch_unit.o_insn[0]~18.combout
+      2.689   1.087  u_decoder.Equal13~1.combout
+      3.337   0.648  u_decoder.Equal13~4.combout
+      3.995   0.658  u_decoder.Equal13~7.combout
+      4.706   0.711  u_decoder.WideNor1~0.combout
+      5.075   0.369  u_decoder.WideNor1~1.combout
+      5.779   0.704  u_decoder.Selector1~2.combout
+      6.329   0.550  u_decoder.Selector1~3.combout
+      7.044   0.715  u_decoder.Selector1~12.combout
+      8.372   1.328  u_decoder.o_decoded.rs2[2]~8.combout
+      9.108   0.736  id_load_use~9.combout
+     10.238   1.130  id_load_use~10.combout
+     10.625   0.387  events[0]~2.combout
+     11.253   0.628  events[0].combout
+     16.405   5.152  carry chain, 63 cells
+     17.042   0.637  u_csr_file.Add2~126.combout
+     18.420   1.378  u_csr_file.hpm_q[0][63]
+
+  core-50MHz, worst path that does not end in a counter: slack 1.453 ns, 16 levels of logic
+    from wb_q.mem_size[1]
+    to   mem_q.tval[18]
+         ns     +ns  point
+      0.207   0.207  wb_q.mem_size[1]
+      0.697   0.490  wb_value[0]~1.combout
+      1.561   0.864  wb_value[0]~47.combout
+      2.793   1.232  wb_value[0]~60.combout
+      3.143   0.350  wb_value[0]~61.combout
+      4.269   1.126  ex_rs2[0]~45.combout
+      6.078   1.809  Selector63~0.combout
+      7.643   1.565  u_alu.ShiftLeft0~35.combout
+      8.368   0.725  u_alu.ShiftLeft0~36.combout
+      9.693   1.325  u_alu.Selector8~8.combout
+     10.794   1.101  u_alu.ShiftLeft0~80.combout
+     12.237   1.443  u_alu.Selector0~5.combout
+     13.345   1.108  u_alu.Selector0~11.combout
+     14.754   1.409  u_pma_check.o_attr[0]~1.combout
+     15.275   0.521  mem_d~3.combout
+     15.935   0.660  mem_d~4.combout
+     16.320   0.385  mem_d.cause[0]~0.combout
+     18.440   2.120  mem_q.tval[18]
+
+  core-limit: slack -2.335 ns, 10 levels of logic
+    from wb_q.rd[3]
+    to   u_csr_file.hpm_q[4][60]
+         ns     +ns  point
+      0.207   0.207  wb_q.rd[3]
+      1.022   0.815  always1~5.combout
+      1.955   0.933  always1~7.combout
+      3.547   1.592  ex_rs1[3]~82.combout
+      4.268   0.721  ex_rs1[3]~83.combout
+      7.260   2.992  carry chain, 28 cells
+      7.897   0.637  u_branch_compare.LessThan1~62.combout
+      8.604   0.707  events[4]~8.combout
+      8.971   0.367  events[4]~9.combout
+      9.364   0.393  events[4]~1.combout
+     15.195   5.831  carry chain, 60 cells
+     15.832   0.637  u_csr_file.Add6~120.combout
+     17.021   1.189  u_csr_file.hpm_q~121.combout
+     17.110   0.089  u_csr_file.hpm_q[4][60]
+
+  core-limit, worst path that does not end in a counter: slack -1.684 ns, 17 levels of logic
+    from wb_q.rd[3]
+    to   mem_q.rd[2]
+         ns     +ns  point
+      0.207   0.207  wb_q.rd[3]
+      1.022   0.815  always1~5.combout
+      1.955   0.933  always1~7.combout
+      3.456   1.501  ex_rs1[0]~88.combout
+      4.151   0.695  ex_rs1[0]~89.combout
+      5.719   1.568  Selector31~0.combout
+      8.258   2.539  carry chain, 22 cells
+      8.895   0.637  u_alu.Add1~44.combout
+     10.166   1.271  u_alu.Selector9~4.combout
+     10.537   0.371  u_alu.Selector9~5.combout
+     10.908   0.371  u_alu.Selector9~6.combout
+     11.276   0.368  u_alu.Selector9~7.combout
+     11.782   0.506  u_alu.Selector9~9.combout
+     13.002   1.220  mem_d~1.combout
+     13.370   0.368  mem_d~3.combout
+     13.740   0.370  mem_d~4.combout
+     14.129   0.389  always5~1.combout
+     14.655   0.526  mem_d.exc~0.combout
+     16.372   1.717  mem_d.rd[2]~2.combout
+     16.466   0.094  mem_q.rd[2]
+
+  ram-50MHz: slack -2.960 ns, 20 levels of logic
+    from altsyncram:g_ram.ram_rtl_0.auto_generated.ram_block1a125~portb_address_reg0
+    to   u_csr_file.hpm_q[0][62]
+         ns     +ns  point
+      0.289   0.289  altsyncram:g_ram.ram_rtl_0.auto_generated.ram_block1a125~portb_address_reg0
+      2.749   2.460  g_ram.ram_rtl_0.auto_generated.ram_block1a125.portbdataout[0]
+      5.439   2.690  g_ram.ram_rtl_0.auto_generated.mux5.result_node[29]~30.combout
+      5.998   0.559  u_fetch_unit.o_insn[29]~17.combout
+      6.431   0.433  u_decoder.Equal8~2.combout
+      7.023   0.592  u_decoder.Selector1~0.combout
+      7.373   0.350  u_decoder.Selector1~1.combout
+      7.767   0.394  u_decoder.Selector1~2.combout
+      8.126   0.359  u_decoder.Selector1~3.combout
+      8.661   0.535  u_decoder.Selector1~5.combout
+      9.032   0.371  u_decoder.Selector1~6.combout
+      9.409   0.377  u_decoder.Selector1~8.combout
+      9.777   0.368  u_decoder.Selector1~9.combout
+     10.156   0.379  u_decoder.Selector1~15.combout
+     10.525   0.369  u_decoder.Selector1~16.combout
+     10.939   0.414  u_decoder.o_decoded.rs1[4]~2.combout
+     12.395   1.456  ex_q.rs1_data[5]~2.combout
+     13.573   1.178  id_load_use~1.combout
+     13.938   0.365  id_load_use~3.combout
+     14.303   0.365  id_load_use~7.combout
+     15.180   0.877  events[0].combout
+     20.673   5.493  carry chain, 62 cells
+     21.310   0.637  u_csr_file.Add2~124.combout
+     22.764   1.454  u_csr_file.hpm_q[0][62]
+
+  ram-50MHz, worst path that does not end in a counter: slack -2.121 ns, 19 levels of logic
+    from altsyncram:g_ram.ram_rtl_0.auto_generated.ram_block1a55~porta_we_reg
+    to   mem_q.rd[1]
+         ns     +ns  point
+      0.289   0.289  altsyncram:g_ram.ram_rtl_0.auto_generated.ram_block1a55~porta_we_reg
+      2.719   2.430  g_ram.ram_rtl_0.auto_generated.ram_block1a55.portadataout[0]
+      5.156   2.437  g_ram.ram_rtl_0.auto_generated.mux4.result_node[23]~25.combout
+      5.712   0.556  u_load_align.Mux0~1.combout
+      6.465   0.753  u_load_align.o_data~0.combout
+      7.699   1.234  wb_value[10]~32.combout
+      8.096   0.397  wb_value[10]~33.combout
+      9.393   1.297  ex_rs2[10]~19.combout
+     10.912   1.519  Selector53~0.combout
+     12.878   1.966  carry chain, 12 cells
+     13.483   0.605  u_alu.Add1~44.combout
+     14.764   1.281  u_alu.Selector9~4.combout
+     15.479   0.715  u_alu.Selector9~5.combout
+     15.845   0.366  u_alu.Selector9~6.combout
+     16.211   0.366  u_alu.Selector9~7.combout
+     16.920   0.709  u_alu.Selector9~9.combout
+     17.302   0.382  mem_d~1.combout
+     18.141   0.839  mem_d~3.combout
+     18.831   0.690  mem_d~4.combout
+     19.217   0.386  mem_d~5.combout
+     19.780   0.563  mem_d.exc~0.combout
+     21.427   1.647  mem_d.rd[1]~2.combout
+     21.516   0.089  mem_q.rd[1]
+
+  ram-effort: slack -1.500 ns, 18 levels of logic
+    from altsyncram:g_ram.ram_rtl_0.auto_generated.ram_block1a91~portb_address_reg0
+    to   u_csr_file.hpm_q[0][63]_OTERM1
+         ns     +ns  point
+      0.289   0.289  altsyncram:g_ram.ram_rtl_0.auto_generated.ram_block1a91~portb_address_reg0
+      2.749   2.460  g_ram.ram_rtl_0.auto_generated.ram_block1a91.portbdataout[0]
+      5.114   2.365  g_ram.ram_rtl_0.auto_generated.mux5.result_node[27]~33.combout
+      5.636   0.522  u_fetch_unit.o_insn[27]~18.combout
+      6.865   1.229  u_decoder.Equal9~0.combout
+      7.554   0.689  u_decoder.Equal13~3.combout
+      7.956   0.402  u_decoder.Equal14~1.combout
+      8.523   0.567  u_decoder.WideNor1.combout
+      8.906   0.383  u_decoder.Selector1~1.combout
+      9.488   0.582  u_decoder.Selector1~2.combout
+     10.632   1.144  u_decoder.Selector1~10.combout
+     10.980   0.348  u_decoder.Selector1~12.combout
+     11.344   0.364  u_decoder.Selector1~13.combout
+     11.777   0.433  u_decoder.o_decoded.branch_op[0]~6.combout
+     12.218   0.441  u_decoder.o_decoded.rs1[2]~3.combout
+     12.782   0.564  id_load_use~2.combout
+     14.045   1.263  id_load_use~3.combout
+     14.410   0.365  id_load_use~7.combout
+     14.993   0.583  events[0].combout
+     20.257   5.264  carry chain, 63 cells
+     20.759   0.502  u_csr_file.Add2~126.combout
+     20.853   0.094  u_csr_file.hpm_q[0][63]_OTERM1
+
+  ram-effort, worst path that does not end in a counter: slack -0.642 ns, 18 levels of logic
+    from altsyncram:g_ram.ram_rtl_0.auto_generated.ram_block1a87~porta_we_reg
+    to   mem_q.tval[9]
+         ns     +ns  point
+      0.289   0.289  altsyncram:g_ram.ram_rtl_0.auto_generated.ram_block1a87~porta_we_reg
+      2.719   2.430  g_ram.ram_rtl_0.auto_generated.ram_block1a87.portadataout[0]
+      4.646   1.927  g_ram.ram_rtl_0.auto_generated.mux4.result_node[23]~22.combout
+      4.994   0.348  g_ram.ram_rtl_0.auto_generated.mux4.result_node[23]~23.combout
+      5.560   0.566  u_load_align.Mux0~0.combout
+      5.955   0.395  u_load_align.Mux0~1.combout
+      6.718   0.763  wb_value[8]~58.combout
+      7.588   0.870  wb_value[8]~59.combout
+      7.983   0.395  ex_rs2~94.combout
+      8.848   0.865  ex_rs2[8]~95.combout
+     10.065   1.217  Selector55~0.combout
+     13.011   2.946  carry chain, 19 cells
+     13.484   0.473  u_alu.Add1~54.combout
+     14.843   1.359  u_alu.Selector4~6.combout
+     15.213   0.370  u_alu.Selector4~9.combout
+     15.584   0.371  u_alu.Selector4~10.combout
+     17.038   1.454  always5~1.combout
+     17.407   0.369  always5~2.combout
+     17.776   0.369  always5~4.combout
+     18.146   0.370  always5~5.combout
+     18.517   0.371  mem_d.cause[0]~0.combout
+     20.033   1.516  mem_q.tval[9]
+
+  ram-40MHz: slack 1.903 ns, 20 levels of logic
+    from altsyncram:g_ram.ram_rtl_0.auto_generated.ram_block1a92~portb_address_reg0
+    to   u_csr_file.hpm_q[0][63]
+         ns     +ns  point
+      0.289   0.289  altsyncram:g_ram.ram_rtl_0.auto_generated.ram_block1a92~portb_address_reg0
+      2.749   2.460  g_ram.ram_rtl_0.auto_generated.ram_block1a92.portbdataout[0]
+      5.184   2.435  g_ram.ram_rtl_0.auto_generated.mux5.result_node[28]~33.combout
+      5.570   0.386  u_fetch_unit.o_insn[28]~18.combout
+      6.096   0.526  u_decoder.Equal8~2.combout
+      7.159   1.063  u_decoder.Selector1~0.combout
+      7.703   0.544  u_decoder.Selector1~1.combout
+      8.099   0.396  u_decoder.Selector1~2.combout
+      8.463   0.364  u_decoder.Selector1~3.combout
+      8.870   0.407  u_decoder.Selector1~5.combout
+      9.378   0.508  u_decoder.Selector1~6.combout
+      9.756   0.378  u_decoder.Selector1~8.combout
+     10.127   0.371  u_decoder.Selector1~9.combout
+     10.508   0.381  u_decoder.Selector1~15.combout
+     11.013   0.505  u_decoder.Selector1~16.combout
+     11.410   0.397  u_decoder.WideOr16~1.combout
+     12.317   0.907  u_decoder.o_decoded.rs2[3]~4.combout
+     13.300   0.983  id_load_use~5.combout
+     13.669   0.369  id_load_use~6.combout
+     14.309   0.640  id_load_use~7.combout
+     15.256   0.947  events[0].combout
+     20.590   5.334  carry chain, 63 cells
+     21.227   0.637  u_csr_file.Add2~126.combout
+     22.349   1.122  u_csr_file.hpm_q[0][63]
+
+  ram-40MHz, worst path that does not end in a counter: slack 3.212 ns, 20 levels of logic
+    from altsyncram:g_ram.ram_rtl_0.auto_generated.ram_block1a31~porta_we_reg
+    to   mem_q.rd[1]
+         ns     +ns  point
+      0.289   0.289  altsyncram:g_ram.ram_rtl_0.auto_generated.ram_block1a31~porta_we_reg
+      2.719   2.430  g_ram.ram_rtl_0.auto_generated.ram_block1a31.portadataout[0]
+      4.121   1.402  g_ram.ram_rtl_0.auto_generated.mux4.result_node[31]~20.combout
+      4.811   0.690  g_ram.ram_rtl_0.auto_generated.mux4.result_node[31]~21.combout
+      5.705   0.894  u_load_align.Mux0~0.combout
+      6.446   0.741  u_load_align.o_data~0.combout
+      7.923   1.477  wb_value[19]~54.combout
+      8.321   0.398  ex_rs1[19]~39.combout
+      9.734   1.413  Selector12~0.combout
+     11.034   1.300  u_alu.ShiftRight1~40.combout
+     11.987   0.953  u_alu.ShiftRight1~42.combout
+     13.136   1.149  u_alu.Selector18~11.combout
+     13.832   0.696  u_alu.Selector18~15.combout
+     14.535   0.703  u_alu.Selector18~16.combout
+     15.650   1.115  u_alu.Selector18~17.combout
+     16.805   1.155  u_pma_check.o_attr[0]~0.combout
+     17.311   0.506  u_pma_check.o_attr[0]~1.combout
+     17.990   0.679  mem_d~3.combout
+     18.679   0.689  mem_d~4.combout
+     19.073   0.394  always5~1.combout
+     19.642   0.569  mem_d.exc~0.combout
+     20.984   1.342  mem_d.rd[1]~2.combout
+     21.073   0.089  mem_q.rd[1]
+
+Resources
+  Total logic elements
+    core-50MHz  6,212 / 49,760 ( 12 % )
+    core-limit  6,242 / 49,760 ( 13 % )
+    ram-50MHz   6,419 / 49,760 ( 13 % )
+    ram-effort  6,775 / 49,760 ( 14 % )
+    ram-40MHz   6,415 / 49,760 ( 13 % )
+  Total combinational functions
+    core-50MHz  5,919 / 49,760 ( 12 % )
+    core-limit  5,919 / 49,760 ( 12 % )
+    ram-50MHz   6,042 / 49,760 ( 12 % )
+    ram-effort  6,383 / 49,760 ( 13 % )
+    ram-40MHz   6,042 / 49,760 ( 12 % )
+  Dedicated logic registers
+    core-50MHz  2,776 / 49,760 ( 6 % )
+    core-limit  2,776 / 49,760 ( 6 % )
+    ram-50MHz   2,679 / 49,760 ( 5 % )
+    ram-effort  2,786 / 49,760 ( 6 % )
+    ram-40MHz   2,679 / 49,760 ( 5 % )
+  Total memory bits
+    core-50MHz  0 / 1,677,312 ( 0 % )
+    core-limit  0 / 1,677,312 ( 0 % )
+    ram-50MHz   1,048,576 / 1,677,312 ( 63 % )
+    ram-effort  1,048,576 / 1,677,312 ( 63 % )
+    ram-40MHz   1,048,576 / 1,677,312 ( 63 % )
+  Embedded Multiplier 9-bit elements
+    core-50MHz  8 / 288 ( 3 % )
+    core-limit  8 / 288 ( 3 % )
+    ram-50MHz   8 / 288 ( 3 % )
+    ram-effort  8 / 288 ( 3 % )
+    ram-40MHz   8 / 288 ( 3 % )
+  Memory blocks (M9K, 182 in the device)
+    core-50MHz  0
+    core-limit  0
+    ram-50MHz   128
+    ram-effort  128
+    ram-40MHz   128
+
+Blocks of core-50MHz (logic elements, registers, multipliers of 9 bits)
+In parentheses: without the blocks inside.
+  inorder_core       6116 (1435)    2602 (423)   8
+  fetch_unit           397 (392)     234 (234)   0
+  decoder              224 (224)         0 (0)   0
+  regfile            1054 (1054)     992 (992)   0
+  alu                  678 (678)         0 (0)   0
+  branch_compare         88 (88)         0 (0)   0
+  muldiv               445 (399)     273 (273)   8
+  csr_file           1863 (1863)     680 (680)   0
+
+Warnings of the tool
+  core-50MHz    1  Critical Warning (169085): No exact pin location assignment(s) for 1 pins of 1 total pins. For the list of pins please refer to the I/O Assignment Warnings table in the fitter report.
+  core-50MHz    1  Warning (10762): Verilog HDL Case Statement warning at decoder.sv(188): can't check case statement for completeness because the case expression has too many possible states
+  core-50MHz    1  Warning (15714): Some pins have incomplete I/O assignments. Refer to the I/O Assignment Warnings report for details
+  core-50MHz    1  Warning (292013): Feature LogicLock is only available with a valid subscription license. You can purchase a software subscription to gain full access to this feature.
+  core-limit    1  Critical Warning (169085): No exact pin location assignment(s) for 1 pins of 1 total pins. For the list of pins please refer to the I/O Assignment Warnings table in the fitter report.
+  core-limit    1  Warning (10762): Verilog HDL Case Statement warning at decoder.sv(188): can't check case statement for completeness because the case expression has too many possible states
+  core-limit    1  Warning (15714): Some pins have incomplete I/O assignments. Refer to the I/O Assignment Warnings report for details
+  core-limit    1  Warning (292013): Feature LogicLock is only available with a valid subscription license. You can purchase a software subscription to gain full access to this feature.
+  ram-50MHz     1  Critical Warning (169085): No exact pin location assignment(s) for 1 pins of 1 total pins. For the list of pins please refer to the I/O Assignment Warnings table in the fitter report.
+  ram-50MHz     1  Warning (10036): Verilog HDL or VHDL warning at core_trial_top.sv(211): object "unused" assigned a value but never read
+  ram-50MHz     1  Warning (10762): Verilog HDL Case Statement warning at decoder.sv(188): can't check case statement for completeness because the case expression has too many possible states
+  ram-50MHz     1  Warning (15714): Some pins have incomplete I/O assignments. Refer to the I/O Assignment Warnings report for details
+  ram-50MHz     1  Warning (292013): Feature LogicLock is only available with a valid subscription license. You can purchase a software subscription to gain full access to this feature.
+  ram-effort    1  Critical Warning (169085): No exact pin location assignment(s) for 1 pins of 1 total pins. For the list of pins please refer to the I/O Assignment Warnings table in the fitter report.
+  ram-effort    1  Warning (10036): Verilog HDL or VHDL warning at core_trial_top.sv(211): object "unused" assigned a value but never read
+  ram-effort    1  Warning (10762): Verilog HDL Case Statement warning at decoder.sv(188): can't check case statement for completeness because the case expression has too many possible states
+  ram-effort    1  Warning (15714): Some pins have incomplete I/O assignments. Refer to the I/O Assignment Warnings report for details
+  ram-effort    1  Warning (292013): Feature LogicLock is only available with a valid subscription license. You can purchase a software subscription to gain full access to this feature.
+  ram-40MHz     1  Critical Warning (169085): No exact pin location assignment(s) for 1 pins of 1 total pins. For the list of pins please refer to the I/O Assignment Warnings table in the fitter report.
+  ram-40MHz     1  Warning (10036): Verilog HDL or VHDL warning at core_trial_top.sv(211): object "unused" assigned a value but never read
+  ram-40MHz     1  Warning (10762): Verilog HDL Case Statement warning at decoder.sv(188): can't check case statement for completeness because the case expression has too many possible states
+  ram-40MHz     1  Warning (15714): Some pins have incomplete I/O assignments. Refer to the I/O Assignment Warnings report for details
+  ram-40MHz     1  Warning (292013): Feature LogicLock is only available with a valid subscription license. You can purchase a software subscription to gain full access to this feature.

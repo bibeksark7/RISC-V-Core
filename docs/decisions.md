@@ -1307,3 +1307,25 @@ programs differ a lot in length, and a difference that is nearly the same for al
 misses nor adds cycles. Two cores with a deliberate counter error pass in lockstep and are found by
 these checks. The sum does not hold with slower memory: an empty place in the pipeline can close up behind an
 instruction that waits for data, so its cycle counts as a stall although it costs nothing in the end.
+
+---
+
+## D-070: The FPGA system runs at 40 MHz
+
+**Decision.** The system for the DE10-Lite gets a 40 MHz clock from a PLL. The core does not change. The numbers come
+from a trial compile of the core with registers on its ports, and with 128 KiB of block RAM behind them
+(`scripts/fpga_core_trial.py`, `reports/fpga_core_trial.txt`).
+
+**Alternatives.** 50 MHz without a PLL; 45 MHz; a change of the core for speed; a RAM with a register at its output,
+which answers after two cycles.
+
+**Reason.** With registers on its ports the core meets 50 MHz, but not with block RAM: it misses by 3.0 ns, and by 1.5 ns
+with the setting of the tool that does most for speed. The output of the RAM and the multiplexer behind its 128
+blocks take about 5 ns, a quarter of the cycle. The rest of the system can only make this worse. At 40 MHz there are
+1.9 ns left with the default settings. 45 MHz would leave about 0.7 ns, and only with the special setting.
+
+The slowest path goes from the fetched instruction through the decoder and the load-use check into a 64-bit performance
+counter. A register in front of the counters would remove it, but the next path misses 50 MHz too: load data through
+alignment, forwarding and the ALU to the address checks. So one small change is not enough, and any change means that
+the core has to be verified again. The slower RAM would cost a cycle for each fetch after a jump and each
+load. Scores per MHz do not depend on the clock.
