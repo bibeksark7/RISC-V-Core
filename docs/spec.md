@@ -88,7 +88,8 @@ used in simulation, by OpenSBI in M4, and on the FPGA boards.
 | RAM | `0x8000_0000` | 16 MiB (simulation: `RAM_BYTES`, section 11.5) | read, write, execute, cacheable (M3) | M1 on |
 | CLINT | `0x0200_0000` | 64 KiB | read, write, I/O | M4 |
 | PLIC | `0x0C00_0000` | 64 MiB | read, write, I/O | M4 |
-| UART (16550) | `0x1000_0000` | 4 KiB | read, write, I/O | FPGA builds; M4 in simulation |
+| UART (16550) | `0x1000_0000` | 4 KiB | read, write, I/O | FPGA builds (section 2.4); M4 in simulation |
+| Board outputs | `0x1000_1000` | 4 KiB | read, write, I/O | DE10-Lite build only (section 2.5) |
 
 **Reset:** synchronous, active high (`rst`). After reset the PC is `RESET_PC` = `0x8000_0000`,
 all integer registers are 0, and CSRs hold the reset values in section 4.
@@ -108,6 +109,151 @@ either. The parameter check fails elaboration otherwise.
 
 FPGA boards may place RAM differently. Board top-levels translate addresses outside the core,
 so the core always sees this map.
+
+### 2.1 System on chip for the DE10-Lite
+
+The FPGA build of Milestone 1 puts the in-order core, on-chip RAM, a UART and one register for the
+board's display and LEDs on the MAX 10 of the DE10-Lite. The external SDRAM is not used. Everything
+runs on one clock.
+
+```mermaid
+flowchart LR
+    CORE["inorder_core<br/>RVFI_EN = 0"] -- "imem port" --> RAM["soc_ram<br/>128 KiB, two ports"]
+    CORE -- "dmem port" --> DEC{"address"}
+    DEC -- "0x8000_0000" --> RAM
+    DEC -- "0x1000_0000" --> UART["uart"]
+    DEC -- "0x1000_1000" --> OUT["board_output"]
+    UART --> TX["UART pin"]
+    OUT --> HEX["6 digits, 8 LEDs"]
+```
+
+| Module (`rtl/soc`) | Contents |
+|---|---|
+| `soc_top` | the core, the RAM, the UART, the output register and the address decoder. Nothing in it belongs to one board or vendor, and simulation runs this module |
+| `soc_ram` | the RAM (section 2.3) |
+| `uart` | the UART (section 2.4) |
+| `board_output` | the output register (section 2.5) |
+| `de10lite_top` | the pins of the board, the reset (section 2.6) and the digit decoders. Its ports have the names of the board's documentation |
+
+`soc_top` has these parameters and ports:
+
+| Name | Kind | Meaning |
+|---|---|---|
+| `RAM_BYTES` | parameter, 131072 | size of the RAM, a power of two |
+| `RAM_INIT` | parameter, empty | file with the program, one 32-bit word per line in hexadecimal; empty: the RAM has no defined contents |
+| `UART_DIVISOR` | parameter, 22 | divisor of the UART after reset (section 2.4) |
+| `RVFI_EN` | parameter, 0 | passed to the core |
+| `clk`, `rst` | input | clock and synchronous reset |
+| `o_uart_tx` | output | serial output, 1 when idle |
+| `o_digits` | output, 24 bits | six hexadecimal digits, the rightmost one in the low bits |
+| `o_leds` | output, 8 bits | LEDs, 1 = on |
+
+The core gets a region table with two entries, so everything else raises an access fault:
+
+| Region | `PMA_BASE` | `PMA_SIZE` | `PMA_ATTR` |
+|---|---|---|---|
+| 0: RAM | `0x8000_0000` | `0x0002_0000` | read, write, execute |
+| 1: I/O (UART and board outputs) | `0x1000_0000` | `0x0000_2000` | read, write, I/O |
+
+A program can therefore not run from the I/O region. The interrupt lines and the error inputs of the
+core are 0.
+
+### 2.2 Rules for everything on the data port
+
+- Each unit is always ready and answers in the cycle after the request, reads and writes alike. The
+  data port then has at most one request in flight at each clock edge, and answers stay in order
+  without a queue. This is the timing of the memory model in the simulation harness with a delay of
+  one cycle, so a program takes the same number of cycles on both.
+- Address bit 31 selects the RAM. Otherwise bit 12 selects the output register (1) or the UART (0).
+  The region table has already rejected every other address, so the decoder does not look at more
+  bits. An assertion checks in simulation that each request lies in one of the two regions.
+- A write changes only the bytes whose strobe is set. A read returns the aligned word that contains
+  the address (section 3.2). Each byte of an access acts on the register at its own address, so a
+  word write to the UART writes four of its registers, all with the DLAB bit from before the write.
+- Addresses inside the I/O region without a register read 0, and writes to them do nothing.
+- Reads have no side effects.
+
+### 2.3 On-chip RAM
+
+- 32768 words of 32 bits with two ports. The fetch port only reads. The data port reads or writes,
+  with a strobe for each byte.
+- A write is visible to every request in a later cycle on either port. A fetch of a word in the same
+  cycle in which it is written gets the old word, never a mixture. FENCE.I covers this case, because it
+  waits for the write before it fetches again (section 7.6).
+- The contents are loaded from `RAM_INIT` when the FPGA is configured. **Reset does not restore
+  them** (section 2.7).
+
+### 2.4 UART
+
+The UART only sends, with 8 data bits, no parity and 1 stop bit. It has the registers of a 16550 that
+a program needs for that, at the addresses of Spike's UART (one byte each, no gaps), so the same
+driver works in Milestone 4. Receiving, FIFOs and interrupts are added in Phase 10.
+
+| Offset | DLAB | Read | Write |
+|---|---|---|---|
+| 0 | 0 | 0 | `THR`: the next byte to send |
+| 1 | 0 | 0 | ignored (interrupt enable) |
+| 0, 1 | 1 | divisor, low and high byte | the same |
+| 2 | any | `0x01`: no interrupt pending, no FIFO | ignored (FIFO control) |
+| 3 | any | `LCR`: the value written | `LCR`: bit 7 is DLAB, the other bits are stored and change nothing |
+| 5 | any | `LSR`: bit 5 `THRE`, bit 6 `TEMT`, others 0 | ignored |
+| 4, 6, 7 | any | 0 | ignored |
+
+- **Bit time.** One bit lasts 16 times the divisor in clock cycles, as on a 16550. The divisor is
+  `UART_DIVISOR` after reset: 22 gives 113636 baud at 40 MHz, 1.4% below 115200, which a receiver
+  tolerates. A new divisor counts from the next byte that starts. A divisor of 0 counts as 1.
+- **Sending.** A byte is a start bit (0), the data bits from bit 0 to bit 7, and a stop bit (1). `THR`
+  holds one byte while another is being sent. When the sender is free it takes the byte from `THR`, and
+  between two bytes that follow each other directly there is only the one stop bit.
+- **Status.** `THRE` is 1 while `THR` is empty. `TEMT` is 1 while `THR` is empty and nothing is being
+  sent. A program waits for `THRE` before each byte. A byte written while `THRE` is 0 replaces the one
+  that waits, as on a 16550 without FIFO.
+- **Reset** sets the line to 1, `LCR` to `0x03` and the status to empty. A byte that is being sent is
+  cut off.
+
+### 2.5 Board outputs
+
+One register of 32 bits at `0x1000_1000`. It is 0 after reset, and reads return what was written.
+
+| Bits | Output |
+|---|---|
+| 23:0 | six hexadecimal digits on the display, bits 3:0 on the rightmost one (`HEX0`) |
+| 31:24 | `LEDR7` to `LEDR0` |
+
+`LEDR8` and `LEDR9` and the decimal points stay off. The meaning of the outputs is up to the program;
+the benchmarks use those of section 2.7.
+
+### 2.6 Clock and reset of the DE10-Lite
+
+- The whole system runs at 40 MHz. A PLL in `de10lite_top` makes this clock from the 50 MHz oscillator
+  of the board (`MAX10_CLK1_50`), which drives nothing else. The core alone reaches 50 MHz on this FPGA, but
+  not with block RAM on its ports, because the output of the RAM is much slower than a register
+  (`reports/fpga_core_trial.txt`, decision D-070).
+- Reset is active while `KEY0` is pressed, while the PLL is not locked, and for at least 16 cycles after
+  that. The button and the lock signal are asynchronous. They go through two registers before they are
+  used, and `rst` comes from a register of its own, so the core sees a synchronous reset. There are no other
+  asynchronous inputs. A bouncing button only repeats the reset.
+- The UART output is on a pin of the board's 40-pin header, 3.3 V. The other outputs are the display and
+  the LEDs. No output has a timing requirement, so the constraints exclude these paths by name.
+
+### 2.7 Programs for the SoC
+
+There is no host that serves `tohost` (section 6), so a program for the SoC is linked with another
+console and exit function. The rest of the program is the same.
+
+- *Console:* each byte is written to `THR` after waiting for `THRE`.
+- *End:* `LEDR0` on means that the program ended with code 0, `LEDR1` that it ended with another code. The
+  digits show the result of a benchmark in decimal, or the exit code. The program then loops forever.
+  `LEDR7` is on from the start of the program to its end.
+- *Clock:* a program that turns cycles into seconds is built for 40 MHz. CoreMark's rule of at least 10 seconds
+  holds for its long runs, which take more than 500 million cycles.
+- *Restart:* pressing `KEY0` starts the program again in the RAM as the last run left it. The startup code
+  therefore copies `.data` from a second copy that the program never writes, and clears `.bss`. A run after
+  `KEY0` then starts from the same state as the first one. A program that writes to its own code needs a new
+  configuration instead.
+
+The timed part of a benchmark uses neither the console nor the outputs, so its cycles and instructions
+are those of the run on the simulation harness (verification plan SOC-2).
 
 ---
 

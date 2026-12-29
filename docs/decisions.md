@@ -1329,3 +1329,23 @@ counter. A register in front of the counters would remove it, but the next path 
 alignment, forwarding and the ALU to the address checks. So one small change is not enough, and any change means that
 the core has to be verified again. The slower RAM would cost a cycle for each fetch after a jump and each
 load. Scores per MHz do not depend on the clock.
+
+---
+
+## D-071: The FPGA system answers in one cycle and has only what the benchmarks need
+
+**Decision.** The system for the DE10-Lite has 128 KiB of block RAM, a UART that only sends, and one register for the
+display and the LEDs (spec sections 2.1 to 2.7). Every unit answers in the cycle after the request. The two
+I/O units share one entry of the region table. `KEY0` resets the core but does not reload the RAM, so the startup code
+restores `.data` from a second copy.
+
+**Alternatives.** The SDRAM of the board; a complete 16550 now; the vendor's UART over the programming cable; a
+register layout of our own for the UART; one region for each unit; a RAM that is loaded again by a small boot program.
+
+**Reason.** The benchmarks fit in block RAM, and a RAM that answers in one cycle gives the same cycle count as the
+simulation, so a run on the board can be compared with it exactly. SDRAM would need a controller with its own
+verification, and the caches that would hide its delay come in Milestone 3. The UART has the register addresses of a
+16550 because the driver, OpenSBI and Linux expect them later; the vendor's UART would tie the system to one FPGA.
+One region for both I/O units keeps the address check in EX small, which is on one of the slowest paths of the
+core. A boot program would need a second memory and a protocol to load it. Copying a few bytes of
+`.data` does the same for programs that do not change their own code.
