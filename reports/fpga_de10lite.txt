@@ -1,0 +1,93 @@
+# made by: python scripts/fpga_build.py --report
+# rtl: ee4cbefb8dc5da4925144c2d662337018fb894b2
+# fpga/de10lite: 940c3bf9ede0509d518632d3b5d10a91b45dc037
+# scripts/fpga_build.py: b6aeee35afc9afa39d3e3c8b93ff6fc317c596b6
+# scripts/quartus.py: d55d4e765a543d57ed350755353403dd225f3ffc
+# sw/benchmarks: 580f35bb5c130a098e8cac60d54542664c186905
+# sw/soc: bf4e128a2c6587a11186e04e2996ecbd2e4e491e
+# third_party/coremark: 96a71e474305e2ba177bcc5427a46f5429582bc8
+# Quartus: 22.1std.0 Build 915 10/25/2022 SC Lite Edition
+# device: 10M50DAF484C7G, fitter seed 1, program in the RAM: coremark-performance
+#
+# The system on chip for the DE10-Lite at 40 MHz. These numbers come from the timing
+# analysis of the tool. Nothing here was measured on a board.
+
+Clocks
+   20.000 ns   50.00 MHz  MAX10_CLK1_50
+   25.000 ns   40.00 MHz  u_altpll.auto_generated.pll1.clk[0]
+
+Timing (worst slack in ns; the slowest corner decides)
+
+  corner                       setup      hold  recovery   removal     pulse       MHz
+  Slow 1200mV 85C Model        1.992     0.240      none      none     9.820     43.46
+  Slow 1200mV 0C Model         4.036     0.204      none      none     9.830     47.70
+  Fast 1200mV 0C Model        15.174     0.111      none      none     9.530    101.77
+
+  recovery and removal: none, because no register has an asynchronous reset.
+  MHz: the highest clock of this placement in that corner.
+  Paths without a constraint: 0. Constraints that the tool ignores: none.
+
+Critical path, slowest corner (13 levels of logic)
+  from u_soc_top.u_soc_ram.ram_rtl_0.auto_generated.ram_block1a43~porta_we_reg
+  to   u_soc_top.u_core.u_csr_file.hpm_q[0][62]
+
+Resources
+  Total logic elements                      6,657 / 49,760 ( 13 % )
+  Total combinational functions             6,400 / 49,760 ( 13 % )
+  Dedicated logic registers                 2,757 / 49,760 ( 6 % )
+  Total memory bits                         1,048,576 / 1,677,312 ( 63 % )
+  Embedded Multiplier 9-bit elements        8 / 288 ( 3 % )
+  Total PLLs                                1 / 4 ( 25 % )
+  Total pins                                61 / 360 ( 17 % )
+  Memory blocks (M9K, 182 in the device)    128
+
+  Blocks (logic elements, registers, M9K, multipliers of 9 bits)
+  In parentheses: without the blocks inside.
+    de10lite_top         6657 (49)      2757 (9)   128   8
+    soc_top              6608 (90)      2748 (0)   128   8
+    inorder_core       6132 (1502)    2567 (423)     0   8
+    soc_ram                 92 (7)         6 (2)   128   0
+    uart                 220 (220)     110 (110)     0   0
+    board_output         110 (110)       65 (65)     0   0
+
+RAM
+  True Dual Port, 32768 words of 32 bits, 128 M9K
+  Read on one port during a write of the same word on the other: OLD_DATA
+  Contents after configuration: equal to the program file, word by word
+
+Pins (locations of fpga/de10lite/pins.tcl)
+  61 pins, all at their location
+    1  3.3 V Schmitt Trigger
+   60  3.3-V LVTTL
+
+Warnings of the tool
+  1 x Warning (10762): Verilog HDL Case Statement warning at decoder.sv(188): can't check case statement for completeness because the case expression has too many possible states
+      The case compares the whole instruction. It has a default.
+  1 x Warning (13024): Output pins are stuck at VCC or GND
+      Those of the next warnings.
+  1 x Warning (13410): Pin "HEX0[7]" is stuck at VCC
+      Decimal point, always off (spec 2.5).
+  1 x Warning (13410): Pin "HEX1[7]" is stuck at VCC
+      Decimal point, always off (spec 2.5).
+  1 x Warning (13410): Pin "HEX2[7]" is stuck at VCC
+      Decimal point, always off (spec 2.5).
+  1 x Warning (13410): Pin "HEX3[7]" is stuck at VCC
+      Decimal point, always off (spec 2.5).
+  1 x Warning (13410): Pin "HEX4[7]" is stuck at VCC
+      Decimal point, always off (spec 2.5).
+  1 x Warning (13410): Pin "HEX5[7]" is stuck at VCC
+      Decimal point, always off (spec 2.5).
+  1 x Warning (13410): Pin "LEDR[8]" is stuck at GND
+      LED without a use, always off (spec 2.5).
+  1 x Warning (13410): Pin "LEDR[9]" is stuck at GND
+      LED without a use, always off (spec 2.5).
+  1 x Warning (169177): 2 pins must meet Intel FPGA requirements for 3.3-, 3.0-, and 2.5-V interfaces. For more information, refer to AN 447: Interfacing MAX 10 Devices with 3.3/3.0/2.5-V LVTTL/LVCMOS I/O Systems.
+      The clock and the button. They are inputs of 3.3 V, with the I/O standards of the board's documentation.
+  1 x Warning (292013): Feature LogicLock is only available with a valid subscription license. You can purchase a software subscription to gain full access to this feature.
+      A feature of the paid edition, not used here.
+
+Files
+  SHA-256 81430749466cc3e961f5cb958e00952012d31c7237e1749e270cc54ff1210695  coremark-performance.hex
+  SHA-256 2741ba0ff89a11e401c88bd58b31cfc040bdc3d1968601f54b399ce36a05e721  de10lite_top.sof
+
+# Every condition holds.

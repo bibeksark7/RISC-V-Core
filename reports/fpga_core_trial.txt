@@ -3,7 +3,8 @@
 # rtl/inorder: 5b9ddfdab9e044fd09c3a4e5bc2216e47c32b9fd
 # rtl/priv: 1336432196291eb0dd9ffeeadfb356ecda689fda
 # fpga/core_trial: 982b94e9a5d6cf9d7bb833b3067442bcfe7aa86d
-# scripts/fpga_core_trial.py: 73037c737f9844536ab0342ff49fc45e2cb56268
+# scripts/fpga_core_trial.py: a233cab0aaa37535f3041b43c6abb62eafde2aa8
+# scripts/quartus.py: d55d4e765a543d57ed350755353403dd225f3ffc
 # Quartus: 22.1std.0 Build 915 10/25/2022 SC Lite Edition
 # device: 10M50DAF484C7G, fitter seed 1
 #
