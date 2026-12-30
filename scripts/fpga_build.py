@@ -17,7 +17,7 @@ The report is good only if all of this holds, otherwise the script exits 1:
 - every warning of the tool is one that is explained here.
 
 Quartus runs on Windows with at most 2 threads, in a folder outside the repository. It takes about
-20 minutes, most of them for reading the contents of the RAM, and nothing else should run at the
+9 minutes, most of them for reading the contents of the RAM, and nothing else should run at the
 same time. The results are kept there with a hash of everything that went into them, and are used
 again while nothing changes.
 
