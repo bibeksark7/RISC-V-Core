@@ -1,5 +1,5 @@
 /*
- * Counters and console of the benchmarks (docs/spec.md, sections 5 and 6).
+ * Counters and output of the benchmarks (docs/spec.md, section 5).
  *
  * At the end of a run this prints two lines for scripts/benchmarks.py:
  *
@@ -14,8 +14,9 @@
 
 #include <stdbool.h>
 #include <stdio.h>
+#include <string.h>
 
-#include "htif.h"
+#include "console.h"
 
 #define READ_CSR(name)                                       \
     __extension__({                                          \
@@ -72,7 +73,7 @@ static size_t line_length;
 static void flush_line(void)
 {
     if (line_length != 0) {
-        htif_write(line, line_length);
+        console_write(line, line_length);
         line_length = 0;
     }
 }
@@ -92,14 +93,19 @@ FILE *const stdout = &console;
 
 /* --------------------------------------------------------------- end of run */
 
+static void print(const char *text)
+{
+    console_write(text, strlen(text));
+}
+
 /* For exit(), which some benchmarks call when a check of theirs fails. */
 __attribute__((noreturn)) void _exit(int status);
 
 void _exit(int status)
 {
     flush_line();
-    htif_puts("bench: ERROR the program called exit()\n");
-    htif_exit(status == 0 ? 101 : status);
+    print("bench: ERROR the program called exit()\n");
+    console_end(status == 0 ? 101 : status, 0);
 }
 
 static void hex(char *digits, uint32_t value)
@@ -128,14 +134,17 @@ void bench_exit(int result)
         usable = false;
     }
     if (!usable) {
-        htif_puts("bench: ERROR no single timed part, or more than 2^32 cycles\n");
-        htif_exit(100);
+        print("bench: ERROR no single timed part, or more than 2^32 cycles\n");
+        console_end(100, 0);
     }
 
+    /* From here to the end every program runs the same code, so scripts/benchmarks.py can compare the
+     * counters with those of the simulator. */
+    const uint32_t shown = bench_result();
     const uint32_t instructions = READ_CSR(minstret);
     const uint32_t cycles = READ_CSR(mcycle);
     hex(&total[22], cycles);
     hex(&total[46], instructions);
-    htif_write(total, sizeof total - 1);
-    htif_exit(result);
+    console_write(total, sizeof total - 1);
+    console_end(result, shown);
 }

@@ -4,7 +4,8 @@ Every program runs twice: in lockstep with Spike, with a memory that answers in 
 cycle, and without Spike with the default random delays. The first run gives the scores.
 CoreMark accepts a result only from a run of at least 10 seconds, so it also runs that
 long, without Spike, once with the seeds for a result and once with those for validation.
-The seconds are cycles at an assumed clock of 50 MHz. Nothing here is measured on hardware.
+The seconds are cycles at 40 MHz, the clock of the FPGA build. Nothing here is measured on
+hardware.
 
 A result counts only if all of this holds, otherwise the script exits 1:
 
@@ -57,7 +58,7 @@ MAX_CYCLES = 40_000_000  # twice what the longest program needs with random dela
 MAX_CYCLES_LONG = 1_000_000_000  # of the long runs of CoreMark
 TIMEOUT_S = 1200  # for a simulation that hangs; the longest run takes about 200 s
 
-CLOCK_HZ = 50_000_000  # as in sw/benchmarks/Makefile
+CLOCK_HZ = 40_000_000  # as in sw/benchmarks/Makefile
 COREMARK_SECONDS = 10
 # The two sets of flags, with the short run of each and its long ones.
 COREMARK = {
@@ -440,7 +441,7 @@ NOTES = """\
 # others      Embench 1.0: speed relative to its reference, a Cortex-M4 (GCC 9.2, -O2, no FPU).
 #
 # coremark-max-* is CoreMark compiled with OPT_MAX. Everything else uses OPT.
-# The long runs take at least 10 seconds at an assumed clock of 50 MHz.
+# The long runs take at least 10 seconds at 40 MHz, the clock of the FPGA build.
 """
 
 

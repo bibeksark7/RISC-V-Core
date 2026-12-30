@@ -31,3 +31,11 @@ void setStats(int enable)
         bench_stop();
     }
 }
+
+#define RUNS 500 /* NUMBER_OF_RUNS in dhrystone.h, which this file cannot include */
+
+/* DMIPS/MHz in thousandths: 1757 Dhrystones per second are 1 DMIPS. */
+uint32_t bench_result(void)
+{
+    return (uint32_t)(RUNS * 1000000000ull / 1757 / bench_cycles());
+}

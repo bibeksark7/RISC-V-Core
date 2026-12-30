@@ -23,7 +23,10 @@ SECTIONS
 
     .rodata ALIGN(8) : { *(.rodata .rodata.* .srodata .srodata.*) } > RAM
 
-    .data ALIGN(8) :
+    /* .data and .bss have the same alignment here and in sw/soc/link_soc.ld. The linker makes the
+       access to a variable shorter if it is near gp. With the same distances it does that for the same
+       instructions, so a program has the same code in both, and the same count of instructions. */
+    .data ALIGN(64) : ALIGN(64)
     {
         *(.data .data.*)
         __global_pointer$ = . + 0x800;
@@ -36,7 +39,7 @@ SECTIONS
     ASSERT(SIZEOF(.tdata) == 0, "thread-local variables with initial values are not supported")
     .tbss ALIGN(8) (NOLOAD) : { *(.tbss .tbss.*) } > RAM
 
-    .bss ALIGN(8) (NOLOAD) :
+    .bss ALIGN(64) (NOLOAD) : ALIGN(64)
     {
         __bss_start = .;
         __tls_base = .;

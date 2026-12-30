@@ -56,3 +56,9 @@ void portable_fini(core_portable *p)
 {
     p->portable_id = 0;
 }
+
+/* CoreMark/MHz in thousandths. */
+uint32_t bench_result(void)
+{
+    return (uint32_t)(ITERATIONS * 1000000000ull / bench_cycles());
+}

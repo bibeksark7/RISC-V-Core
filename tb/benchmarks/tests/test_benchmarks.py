@@ -184,8 +184,8 @@ def compare(count: int, per_iteration: int) -> list[str]:
 
 
 def test_long_run_is_long_enough_and_agrees_with_the_short_one():
-    assert compare(1112, 450_000) == []
-    assert compare(1111, 450_000) == ["coremark-performance takes 10.00 s; raise its iterations"]
+    assert compare(889, 450_000) == []
+    assert compare(888, 450_000) == ["coremark-performance takes 9.99 s; raise its iterations"]
     assert compare(1200, 451_000) == [
         "coremark-performance: an iteration takes 1.0022 of that in coremark-short"
     ]
