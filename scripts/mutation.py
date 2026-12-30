@@ -375,10 +375,12 @@ def main() -> int:
             print(f"{name}\n    {group[name]}")
             print(f"    Unit test of the block: {f'tb/unit/{unit.folder}' if unit else 'none'}")
     rtl = ROOT / "rtl"
-    per_file = {str(f.relative_to(rtl)): 0 for f in sorted(rtl.rglob("*.sv"))}
+    files = (f.relative_to(rtl) for f in sorted(rtl.rglob("*.sv")))
+    per_file = {str(f): 0 for f in files if f.parts[0] != "soc"}
     for m in chosen:
         per_file[m.file] += 1
     print("\n# mutants by file: " + ", ".join(f"{f} {n}" for f, n in per_file.items()))
+    print("# The errors in rtl/soc are in tb/unit and tb/soc/tests, and run with those tests.")
     if with_reason:
         n = sum(m.file in UNIT_TESTS for m in with_reason)
         print(
