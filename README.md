@@ -138,6 +138,9 @@ python scripts/formal_checks.py        # riscv-formal
 scripts/build_act4_tests.sh            # build the compliance tests
 python scripts/act4_compliance.py      # run them
 python scripts/benchmarks.py           # CoreMark, Dhrystone, Embench
+make -C tb/soc                         # build the simulation of the system on chip
+python scripts/soc_programs.py         # the same benchmarks on it
+python scripts/fpga_build.py           # FPGA build; needs Quartus Prime Lite on Windows
 ```
 
 ## Repository map
@@ -147,6 +150,7 @@ python scripts/benchmarks.py           # CoreMark, Dhrystone, Embench
 | `rtl/common` | blocks for every core version: ALU, decoder, multiply/divide unit and others |
 | `rtl/inorder` | the in-order core: pipeline, fetch unit, register file, RVFI port |
 | `rtl/priv` | CSRs, trap state and counters |
+| `rtl/soc` | system on chip for the DE10-Lite: RAM, UART, board outputs, pins |
 | `tb/harness` | simulation harness: memory models, program loader, lockstep comparison with Spike |
 | `tb/unit` | cocotb unit tests |
 | `tb/sva` | assertions |
@@ -155,8 +159,11 @@ python scripts/benchmarks.py           # CoreMark, Dhrystone, Embench
 | `tb/act4` | compliance test setup |
 | `tb/cov`, `tb/mutation` | coverage model, deliberate errors |
 | `tb/benchmarks` | tests of the benchmark runner |
+| `tb/soc` | simulation of the system on chip and its tests |
+| `tb/fpga` | tests of the FPGA report |
+| `fpga` | pins, constraints and Quartus scripts |
 | `tb/wave` | waveform of a program, for looking at the pipeline ([notes](docs/waveform_notes.md)) |
-| `sw` | startup code, hello-world, directed programs, build of riscv-tests, benchmark ports |
+| `sw` | startup code, hello-world, directed programs, build of riscv-tests, benchmark ports, programs for the system on chip |
 | `scripts` | tool setup, test runners, checkpoint |
 | `reports` | results, made by the scripts |
 | `docs` | specification, verification plan, decisions, bug log, notes for waveforms and diagrams |

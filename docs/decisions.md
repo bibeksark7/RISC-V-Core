@@ -1280,8 +1280,8 @@ the name of its library cannot be compared.
 
 **Decision.** Every program runs in lockstep with Spike with a memory that answers in one cycle, and this run gives its
 score. A second run without Spike uses the random delays. CoreMark requires at least 10 seconds, so it also runs for
-more than 500 million cycles without Spike, with each of its two sets of seeds. The clock of 50 MHz that turns cycles
-into seconds is an assumption. An iteration of the long run must take as many cycles as one of the short run, within
+more than 500 million cycles without Spike, with each of its two sets of seeds. The clock of 40 MHz that turns cycles
+into seconds is that of the FPGA build (D-070). An iteration of the long run must take as many cycles as one of the short run, within
 0.2%.
 
 **Alternatives.** The long runs in lockstep; only short runs; a lower assumed clock, for which a short run would last 10
@@ -1349,3 +1349,53 @@ verification, and the caches that would hide its delay come in Milestone 3. The 
 One region for both I/O units keeps the address check in EX small, which is on one of the slowest paths of the
 core. A boot program would need a second memory and a protocol to load it. Copying a few bytes of
 `.data` does the same for programs that do not change their own code.
+
+---
+
+## D-072: The on-chip RAM is written in the form that Quartus maps to block RAM
+
+**Decision.** `soc_ram` has one line for the write of each byte, and both ports read in every cycle, also without a
+request. `check_rtl.py` checks the modules with this RAM in Yosys with 256 bytes, and the lint uses the full size.
+
+**Alternatives.** The vendor's RAM block instead of an array; a loop over the bytes; reads only with a request; a
+model of the RAM for Yosys.
+
+**Reason.** An array keeps the RAM the same in simulation and on every FPGA. Quartus recognizes a dual-port RAM only in
+certain forms. With a loop it made registers, and with an enable on the reads two copies of the RAM, which do not
+fit in this FPGA. An extra read changes nothing that the core can see, because the response has its own
+valid bit. The Yosys check turns the RAM into registers, which does not end for 128 KiB, and its result does not depend
+on the size.
+
+---
+
+## D-073: The system on chip is compared with the harness, not only with Spike
+
+**Decision.** `tb/soc` runs `soc_top` with the parameters of the FPGA build. Spike runs in lockstep as on the harness;
+a load from the I/O region gives Spike the data of the core (rule S4). The testbench decodes the serial output, and
+compares each byte and the board outputs with what the program wrote. Every benchmark must print the text of its run on
+the harness, with the same cycles, instructions and stall cycles in the timed part.
+
+**Alternatives.** Only the text at the end; a run without Spike; trusting the unit tests of the UART and the RAM.
+
+**Reason.** The run on the board will be compared with this simulation, so the simulation itself has to be connected with the
+runs that gave the scores. The code of the timed part is the same in both builds only if the linker shortens the same
+instructions, which depends on the distance of the variables from `gp`. Both linker scripts therefore align
+`.data` and `.bss` to 64 bytes. That also changed the score of some Embench programs a little, because more variables
+are now in reach of `gp`. Writes to the UART have no effect that Spike could check, which is why the receiver looks
+only at the pin.
+
+---
+
+## D-074: The FPGA build has a fixed program, and its report fails on anything unexplained
+
+**Decision.** The build for the DE10-Lite has the long CoreMark run in its RAM. `scripts/fpga_build.py` makes the report
+and ends with an error if there is a negative slack in any corner, a path without a constraint, a warning without an
+explanation in the script, a pin at another place than in `fpga/de10lite/pins.tcl`, another read-during-write mode of the
+RAM than spec section 2.3 needs, or a word in the RAM that is not that of the program. CI cannot run Quartus, so the
+checkpoint checks that the report belongs to the current sources.
+
+**Alternatives.** A boot program that loads the RAM over a serial line; reading the reports of the tool by hand.
+
+**Reason.** One file for the board that contains the program needs no second tool and no protocol. The program is part of the
+report's sources, so the file for the board can be named by its checksum. Reports of the tool are long, and a new
+warning in them is easy to miss.
