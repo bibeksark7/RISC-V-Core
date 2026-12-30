@@ -14,7 +14,11 @@ ROOT = bm.ROOT
 
 def make(*args: object) -> None:
     r = subprocess.run(
-        ["make", "-s", *map(str, args)], capture_output=True, text=True, check=False, timeout=600
+        ["make", "-s", f"PYTHON={sys.executable}", *map(str, args)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=600,
     )
     assert r.returncode == 0, r.stdout + r.stderr
 

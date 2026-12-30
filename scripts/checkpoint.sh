@@ -287,7 +287,7 @@ assertions_tested() {
     # shellcheck disable=SC2016 # $error is SystemVerilog
     messages="$(grep -rhoP '\$error\("\K[^"]+' "$folder")" || return 1
     while IFS= read -r message; do
-        grep -rqF --include='*.py' -- "$message" tb/harness/tests tb/unit || {
+        grep -rqF --include='*.py' -- "$message" tb/harness/tests tb/unit tb/soc/tests || {
             echo "no test requires: $message"
             rc=1
         }
@@ -442,6 +442,30 @@ coremark_unchanged() {
     make -s -C third_party/coremark check
 }
 
+# soc_report_current: running every benchmark on the system on chip again gives the committed
+# report. The script fails if a program differs from its run on the harness or from Spike, or
+# if a byte on the serial line is not the one that the program wrote (SOC-2).
+soc_report_current() {
+    local now
+    now="$("$PROJECT_VENV/bin/python" scripts/soc_programs.py --report)" || { grep '^BAD' <<<"$now"; return 1; }
+    diff -u reports/soc_inorder.txt - <<<"$now"
+}
+
+soc_tests() {
+    "$PROJECT_VENV/bin/python" -m pytest -q -p no:cacheprovider tb/soc/tests
+}
+
+# fpga_build_current: the FPGA build was made from the sources in this commit, and its report
+# has no negative slack, no path without a constraint and no unexplained warning (FPGA-1).
+# Quartus is not needed for this.
+fpga_build_current() {
+    "$PROJECT_VENV/bin/python" scripts/fpga_build.py --check
+}
+
+fpga_tests() {
+    "$PROJECT_VENV/bin/python" -m pytest -q -p no:cacheprovider tb/fpga/tests
+}
+
 # fpga_trial_current: the trial compile was made from the core in this commit. Quartus is not
 # needed for this.
 fpga_trial_current() {
@@ -529,6 +553,10 @@ phase4() {
     check "CoreMark sources are unchanged" coremark_unchanged
     check "every benchmark passes in simulation, report reproducible" benchmark_report_current
     check "wrong results, wrong counters and missing benchmarks fail" benchmark_tests
+    check "every benchmark on the system on chip equals the harness, report reproducible" soc_report_current
+    check "errors in the system on chip and in its programs are found" soc_tests
+    check "FPGA build report passes and belongs to the current sources" fpga_build_current
+    check "each condition of the FPGA build report can fail" fpga_tests
     check "trial compile report belongs to the current core" fpga_trial_current
     check "every phase 4 row of the verification plan is closed" rows_closed 4
 }

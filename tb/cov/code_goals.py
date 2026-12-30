@@ -11,6 +11,7 @@ class Reason(NamedTuple):
 
 NO_POINTS = {
     "common/core_pkg.sv": "Only types and constants.",
+    "soc/soc_top.sv": "Only instances and wires.",
 }
 
 # tb/cov/tests/test_verilator_return.py shows this with a small module.

@@ -168,7 +168,8 @@ def job_list(programs: Iterable[str]) -> list[SocJob]:
 
 
 def make(*args: object) -> None:
-    subprocess.run(["make", "-s", *map(str, args)], check=True, stdout=sys.stderr)
+    command = ["make", "-s", f"PYTHON={sys.executable}", *map(str, args)]
+    subprocess.run(command, check=True, stdout=sys.stderr)
 
 
 def main() -> int:

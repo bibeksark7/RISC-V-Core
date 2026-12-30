@@ -79,6 +79,14 @@ ERRORS = [
         "ERROR the digits and LEDs show 00000000, written was",
     ),
     Error(
+        "ram_answers_for_every_unit",
+        SOC,
+        "assign ram_select    = dmem_req_valid && dmem_req_addr[31];",
+        "assign ram_select    = dmem_req_valid;",
+        "assertion",
+        "SOC-2: two units answer in the same cycle",
+    ),
+    Error(
         "bit_too_short",
         "soc/uart.sv",
         "4'd0} - 20'd1;",
@@ -261,9 +269,10 @@ def test_other_text_is_an_error(good, old, new, error):
 
 def test_other_digits_are_an_error(good):
     run, harness = good
-    changed_run = SocRun(run.text, run.log, [], "001258", run.cycles)
+    digits = f"{int(run.digits) + 1:06d}"
+    changed_run = SocRun(run.text, run.log, [], digits, run.cycles)
     errors = sp.compare("dhrystone", changed_run, harness)
-    assert errors == ["the digits are 001258, the result is 001259"]
+    assert errors == [f"the digits are {digits}, the result is {run.digits}"]
 
 
 def test_failing_run_is_an_error(good):

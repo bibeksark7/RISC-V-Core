@@ -2,7 +2,7 @@
 # full always runs everything ci runs. It has no triggers or concurrency group
 # of its own: a group here would make the two workflows cancel each other.
 # Grows phase by phase: RTL lint, unit tests, ISA tests, short co-simulation, samples
-# of the formal checks, of the random programs and of the benchmarks.
+# of the formal checks, of the random programs, of the benchmarks and of the system on chip.
 name: checks
 
 on:
@@ -35,6 +35,13 @@ jobs:
 
       - name: Python lint
         run: ruff check .
+
+      # Without Quartus: the conditions of the report, and that it belongs to these sources.
+      - name: FPGA build report
+        run: |
+          python -m pytest -q -p no:cacheprovider tb/fpga/tests
+          python scripts/fpga_build.py --check
+          python scripts/fpga_core_trial.py --check
 
   harness:
     name: harness and lockstep checker
@@ -145,6 +152,12 @@ jobs:
       # older than that of the report, so the score differs.
       - name: Benchmarks, a sample
         run: python scripts/benchmarks.py coremark-short
+
+      - name: System on chip, a sample
+        run: |
+          make -C tb/soc lint
+          make -s -C tb/soc
+          python scripts/soc_programs.py coremark-short io_test
 
       - name: Injected-error results
         if: always()
