@@ -28,25 +28,30 @@ Usage:
 
 import argparse
 import hashlib
-import os
 import re
 import shutil
-import subprocess
 import sys
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+from quartus import (
+    BUILD_ROOT,
+    ROOT,
+    check_report,
+    git,
+    header,
+    quartus,
+    table_rows,
+    unconstrained_paths,
+    warnings,
+)
+
 REPORT = ROOT / "reports" / "fpga_core_trial.txt"
-QUARTUS = Path(os.environ.get("QUARTUS_ROOT", "/mnt/c/intelFPGA_lite/22.1std/quartus")) / "bin64"
-BUILD_ROOT = Path(os.environ.get("FPGA_BUILD_DIR", "/mnt/c/fpga_build"))
 # The folders of the core, not all of rtl: other RTL does not change these results.
 RTL = ("rtl/common", "rtl/inorder", "rtl/priv")
-SOURCES = (*RTL, "fpga/core_trial", "scripts/fpga_core_trial.py")
+SOURCES = (*RTL, "fpga/core_trial", "scripts/fpga_core_trial.py", "scripts/quartus.py")
 SEED = 1  # of the fitter
-TIMEOUT_S = 900  # for one program of Quartus; the fitter takes about 2 minutes
 
 # Name: MEMORY parameter of the top level, clock period in ns, optimization mode of Quartus.
 BUILDS = {
@@ -57,16 +62,6 @@ BUILDS = {
     "ram-40MHz": (1, 25.0, "BALANCED"),
 }
 BLOCKS = ("fetch_unit", "decoder", "regfile", "alu", "branch_compare", "muldiv", "csr_file")
-
-
-def git(*args: str) -> str:
-    return subprocess.run(
-        ["git", *args], cwd=ROOT, check=True, capture_output=True, text=True
-    ).stdout.strip()
-
-
-def header() -> list[str]:
-    return [f"# {path}: {git('rev-parse', f'HEAD:{path}')}" for path in SOURCES]
 
 
 @dataclass
@@ -107,38 +102,6 @@ def key(settings: tuple[int, float, str]) -> str:
     return digest.hexdigest()
 
 
-def stop_quartus(since: datetime) -> None:
-    """Stop the programs of this script that are still running on Windows.
-
-    Ending a Windows program from here does not end the programs that it started. Only those of
-    this project that started after the given time are stopped.
-    """
-    command = (
-        "Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'quartus*' -and "
-        "$_.CommandLine -match 'core_trial|compile.tcl|timing.tcl' -and "
-        f"$_.CreationDate -ge [datetime]'{since:%Y-%m-%d %H:%M:%S}' }} | "
-        "ForEach-Object { Stop-Process -Force -Id $_.ProcessId }"
-    )
-    subprocess.run(["powershell.exe", "-NoProfile", "-Command", command], check=True)
-
-
-def quartus(folder: Path, log: str, program: str, *args: str) -> None:
-    start = datetime.now()
-    with (folder / log).open("w") as out:
-        try:
-            status = subprocess.run(
-                [QUARTUS / program, *args], cwd=folder, stdout=out, stderr=out, timeout=TIMEOUT_S
-            ).returncode
-        except BaseException as reason:
-            stop_quartus(start)
-            if not isinstance(reason, subprocess.TimeoutExpired):
-                raise
-            sys.exit(f"{program} did not finish in {TIMEOUT_S} s, see {folder / log}")
-    if status != 0:
-        errors = [x for x in (folder / log).read_text().splitlines() if "Error" in x]
-        sys.exit(f"{program} failed, see {folder / log}\n" + "\n".join(errors[:10]))
-
-
 def build(name: str) -> Path:
     """Folder with the results of a build, made unless it is there for the same sources."""
     memory, period, mode = BUILDS[name]
@@ -147,8 +110,6 @@ def build(name: str) -> Path:
     if stamp.exists() and stamp.read_text() == key(BUILDS[name]):
         print(f"{name}: results are current", file=sys.stderr)
         return folder
-    if not (QUARTUS / "quartus_sh.exe").exists():
-        sys.exit(f"Quartus is not in {QUARTUS}")
     print(f"{name}: compiling", file=sys.stderr)
     if folder.exists():
         shutil.rmtree(folder)
@@ -156,25 +117,12 @@ def build(name: str) -> Path:
     for f in sources():
         shutil.copyfile(f, folder / f.name)
     quartus(
-        folder, "compile.log", "quartus_sh.exe", "-t", "compile.tcl",
+        folder, "core_trial", "compile.log", "quartus_sh.exe", "-t", "compile.tcl",
         str(memory), f"{period:.3f}", str(SEED), mode,
     )  # fmt: skip
-    quartus(folder, "timing.log", "quartus_sta.exe", "-t", "timing.tcl")
+    quartus(folder, "core_trial", "timing.log", "quartus_sta.exe", "-t", "timing.tcl")
     stamp.write_text(key(BUILDS[name]))
     return folder
-
-
-def table_rows(text: str, title: str) -> list[list[str]]:
-    """Cells of the rows of a table in a report of Quartus."""
-    lines = text.splitlines()
-    first = next(i for i, x in enumerate(lines) if x.startswith(f"; {title}"))
-    rows = []
-    for line in lines[first + 2 :]:
-        if line.startswith(";"):
-            rows.append([c.strip() for c in line.strip(";").split(";")])
-        elif not line.startswith("+"):
-            break
-    return rows
 
 
 def read(name: str) -> Result:
@@ -216,14 +164,8 @@ def read(name: str) -> Result:
         result.blocks.setdefault(row[0].strip("|").split(":")[0], [row[c] for c in columns])
     result.resources["Memory blocks (M9K, 182 in the device)"] = rows[1][columns[2]]
     result.version = re.search(r"Version : (.*)", summary)[1]
-    log = (folder / "compile.log").read_text(errors="replace")
-    log += (folder / "timing.log").read_text(errors="replace")
-    for line in re.findall(r"^\s*((?:Critical )?Warning \(\d+\): .*)", log, re.MULTILINE):
-        result.warnings[re.sub(r" File: .*", "", line).strip()] += 1
-    for row in table_rows(
-        (folder / "unconstrained.rpt").read_text(), "Unconstrained Paths Summary"
-    ):
-        result.unconstrained += sum(int(c) for c in row[1:] if c.isdigit())
+    result.warnings = warnings(folder)
+    result.unconstrained = unconstrained_paths(folder)
     return result
 
 
@@ -357,21 +299,14 @@ def main() -> int:
         ap.error(f"no such build: {', '.join(sorted(unknown))}")
 
     if args.check:
-        named = [x for x in REPORT.read_text().splitlines() if re.match(r"# (rtl|fpga|scr)", x)]
-        if named != header():
-            print("BAD   the report belongs to other sources:")
-            print("\n".join(f"  report {a}" for a in named))
-            print("\n".join(f"  now    {a}" for a in header()))
-            return 1
-        print("the report belongs to the current sources")
-        return 0
+        return check_report(REPORT, SOURCES)
     if args.report:
         if args.builds:
             ap.error("--report is always about every build")
         if changes := git("status", "--porcelain", "--", *SOURCES):
             sys.exit(f"commit these first, the report names their trees:\n{changes}")
         print("# made by: python scripts/fpga_core_trial.py --report")
-        print("\n".join(header()))
+        print("\n".join(header(SOURCES)))
     report(args.builds or list(BUILDS))
     return 0
 
