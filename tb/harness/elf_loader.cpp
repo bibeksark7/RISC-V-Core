@@ -195,7 +195,7 @@ void check_htif_symbols(const ElfImage &img, const Memory &mem) {
 
 }  // namespace
 
-ElfImage load_elf(const std::string &path, Memory &mem, uint32_t reset_pc) {
+ElfImage load_elf(const std::string &path, Memory &mem, uint32_t reset_pc, bool htif) {
     std::ifstream f(path, std::ios::binary);
     if (!f) {
         throw ElfError("cannot open " + path);
@@ -208,8 +208,10 @@ ElfImage load_elf(const std::string &path, Memory &mem, uint32_t reset_pc) {
     if (img.entry != reset_pc) {
         throw ElfError("entry point " + hex(img.entry) + " is not the reset PC " + hex(reset_pc));
     }
-    find_htif_symbols(r, img);
-    check_htif_symbols(img, mem);
+    if (htif) {
+        find_htif_symbols(r, img);
+        check_htif_symbols(img, mem);
+    }
     load_segments(r, mem, img);
     return img;
 }

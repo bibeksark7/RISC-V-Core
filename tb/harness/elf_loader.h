@@ -33,7 +33,8 @@ struct ElfImage {
     std::vector<ElfSegment> segments;
 };
 
-// Load `path` into `mem`. `reset_pc` is the address the core starts at.
-ElfImage load_elf(const std::string &path, Memory &mem, uint32_t reset_pc);
+// Load `path` into `mem`. `reset_pc` is the address the core starts at. A program for the
+// system on chip has no HTIF symbols; `htif` is then false, and they are not looked for.
+ElfImage load_elf(const std::string &path, Memory &mem, uint32_t reset_pc, bool htif = true);
 
 #endif

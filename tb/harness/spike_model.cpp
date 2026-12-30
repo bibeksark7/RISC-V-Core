@@ -66,13 +66,35 @@ void SpikeModel::add_synced(uint32_t addr, uint32_t len) {
     proc_->get_mmu()->flush_icache();
 }
 
-bool SpikeModel::is_synced(uint32_t addr, unsigned len) const {
-    for (const Range &r : synced_) {
-        if (addr >= r.addr && static_cast<uint64_t>(addr) + len <= static_cast<uint64_t>(r.addr) + r.len) {
+void SpikeModel::add_io(uint32_t addr, uint32_t len) {
+    const uint64_t end = static_cast<uint64_t>(addr) + len;
+    const uint64_t ram_end = static_cast<uint64_t>(ram_->base()) + ram_->size();
+    if (addr < ram_end && end > ram_->base()) {
+        throw std::invalid_argument("I/O region overlaps RAM");
+    }
+    io_.push_back({addr, len});
+}
+
+namespace {
+
+template <typename Ranges>
+bool inside(const Ranges &ranges, uint64_t addr, uint64_t len) {
+    for (const auto &r : ranges) {
+        if (addr >= r.addr && addr + len <= static_cast<uint64_t>(r.addr) + r.len) {
             return true;
         }
     }
     return false;
+}
+
+}  // namespace
+
+bool SpikeModel::io_access(reg_t paddr, size_t len) const {
+    return paddr <= UINT32_MAX && inside(io_, paddr, len);
+}
+
+bool SpikeModel::is_synced(uint32_t addr, unsigned len) const {
+    return inside(synced_, addr, len) || inside(io_, addr, len);
 }
 
 bool SpikeModel::page_is_device(uint32_t page) const {
@@ -164,15 +186,24 @@ bool SpikeModel::mmio_fetch(reg_t paddr, size_t len, uint8_t *bytes) {
 }
 
 bool SpikeModel::mmio_load(reg_t paddr, size_t len, uint8_t *bytes) {
+    if (io_access(paddr, len)) {
+        std::memset(bytes, 0, len);
+        load_synced(static_cast<uint32_t>(paddr), len, bytes);
+        return true;
+    }
     if (!ram_access(paddr, len)) {
         return false;
     }
     const uint32_t addr = static_cast<uint32_t>(paddr);
     std::memcpy(bytes, ram_->host_ptr(addr), len);
-    if (!is_synced(addr, static_cast<unsigned>(len))) {
-        return true;
+    if (is_synced(addr, static_cast<unsigned>(len))) {
+        load_synced(addr, len, bytes);
     }
-    // Rule S4: return the core's data for these bytes.
+    return true;
+}
+
+// Rule S4: replaces what Spike would load, in bytes, by the core's data for these bytes.
+void SpikeModel::load_synced(uint32_t addr, size_t len, uint8_t *bytes) {
     SyncedLoad l;
     l.addr = addr;
     l.len = static_cast<unsigned>(len);
@@ -192,10 +223,12 @@ bool SpikeModel::mmio_load(reg_t paddr, size_t len, uint8_t *bytes) {
         }
     }
     synced_loads_.push_back(l);
-    return true;
 }
 
 bool SpikeModel::mmio_store(reg_t paddr, size_t len, const uint8_t *bytes) {
+    if (io_access(paddr, len)) {
+        return true;
+    }
     if (!ram_access(paddr, len)) {
         return false;
     }

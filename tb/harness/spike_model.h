@@ -16,6 +16,8 @@
 //     access is recorded for the sync log;
 //   - a store is not applied to Spike's RAM (it is still compared, from
 //     Spike's commit log);
+// An I/O region (add_io), outside RAM, behaves like a synced range, and Spike cannot fetch from it.
+// Only the testbench of the system on chip has one;
 // and, outside the synced ranges on those pages, accesses behave like RAM.
 //
 // Values Spike keeps sign-extended to 64 bits (registers, the PC, CSRs) are
@@ -56,6 +58,8 @@ class SpikeModel : public simif_t {
 
     // Adds a synced range. Call before the first step.
     void add_synced(uint32_t addr, uint32_t len);
+    // Adds an I/O region outside RAM. Call before the first step.
+    void add_io(uint32_t addr, uint32_t len);
     bool is_synced(uint32_t addr, unsigned len) const;
 
     // The core's load for the packet about to be stepped (rmask 0: none).
@@ -99,6 +103,8 @@ class SpikeModel : public simif_t {
     };
     bool page_is_device(uint32_t page) const;
     bool ram_access(reg_t paddr, size_t len) const;
+    bool io_access(reg_t paddr, size_t len) const;
+    void load_synced(uint32_t addr, size_t len, uint8_t *bytes);
 
     std::unique_ptr<Memory> ram_;
     cfg_t cfg_;
@@ -106,6 +112,7 @@ class SpikeModel : public simif_t {
     std::unique_ptr<processor_t> proc_;
     std::map<size_t, processor_t *> harts_;
     std::vector<Range> synced_;
+    std::vector<Range> io_;
     uint32_t core_load_addr_ = 0;
     unsigned core_load_rmask_ = 0;
     uint32_t core_load_rdata_ = 0;
