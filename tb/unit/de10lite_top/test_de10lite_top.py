@@ -1,7 +1,6 @@
 """Test of the board's top level at its pins (verification plan SOC-1)."""
 
 import pytest
-import unit_util
 from unit_util import ROOT, Block, RtlError, check_error_is_caught, run_block
 
 RTL = "rtl/soc/de10lite_top.sv"
@@ -20,11 +19,37 @@ SOURCES = (
     RTL,
     "tb/models/altpll.sv",
 )
-BOARD = Block("de10lite_top", SOURCES, {"RAM_BYTES": RAM_BYTES, "RAM_INIT": '"program.hex"'})
-
 # Every digit, and for each LED another sequence of on and off.
 OUTPUTS = [0x0F543210, 0x33BA9876, 0x55FEDCBA, 0xFF012345]
 BYTE = 0xA6
+
+
+def program() -> str:
+    """The contents of the RAM. x1 = output register, x2 = value, x3 = UART."""
+
+    def lui(rd: int, value: int) -> int:
+        return (value + 0x800 & 0xFFFFF000) | rd << 7 | 0x37
+
+    def addi(rd: int, rs1: int, value: int) -> int:
+        return (value & 0xFFF) << 20 | rs1 << 15 | rd << 7 | 0x13
+
+    def store(funct3: int, rs1: int, rs2: int) -> int:
+        return rs2 << 20 | rs1 << 15 | funct3 << 12 | 0x23
+
+    words = [lui(1, 0x10001000), lui(3, 0x10000000)]
+    for value in OUTPUTS:
+        words += [lui(2, value), addi(2, 2, value), store(2, 1, 2)]
+    words += [addi(2, 0, BYTE), store(0, 3, 2), 0x0000006F]  # sb, then a jump to itself
+    words += [0] * (RAM_BYTES // 4 - len(words))
+    return "".join(f"{word:08x}\n" for word in words)
+
+
+BOARD = Block(
+    "de10lite_top",
+    SOURCES,
+    {"RAM_BYTES": RAM_BYTES, "RAM_INIT": '"program.hex"'},
+    files={"program.hex": program()},
+)
 
 ERRORS = [
     RtlError(
@@ -60,38 +85,10 @@ ERRORS = [
 ]
 
 
-def program() -> list[int]:
-    """RV32I: x1 = output register, x2 = value, x3 = UART."""
-
-    def lui(rd: int, value: int) -> int:
-        return (value + 0x800 & 0xFFFFF000) | rd << 7 | 0x37
-
-    def addi(rd: int, rs1: int, value: int) -> int:
-        return (value & 0xFFF) << 20 | rs1 << 15 | rd << 7 | 0x13
-
-    def store(funct3: int, rs1: int, rs2: int) -> int:
-        return rs2 << 20 | rs1 << 15 | funct3 << 12 | 0x23
-
-    words = [lui(1, 0x10001000), lui(3, 0x10000000)]
-    for value in OUTPUTS:
-        words += [lui(2, value), addi(2, 2, value), store(2, 1, 2)]
-    return [*words, addi(2, 0, BYTE), store(0, 3, 2), 0x0000006F]  # sb, then a jump to itself
-
-
-def write_program(block: Block) -> None:
-    folder = unit_util.BUILD / block.name()
-    folder.mkdir(parents=True, exist_ok=True)
-    words = program()
-    words += [0] * (RAM_BYTES // 4 - len(words))
-    (folder / "program.hex").write_text("".join(f"{word:08x}\n" for word in words))
-
-
 def test_pins_and_reset():
-    write_program(BOARD)
     assert run_block(BOARD, "cocotb_de10lite_top") == 1
 
 
 @pytest.mark.parametrize("error", ERRORS, ids=lambda e: e.name)
 def test_deliberate_error_is_caught(error):
-    write_program(Block(BOARD.top, BOARD.sources, BOARD.parameters, BOARD.defines, error))
     check_error_is_caught(BOARD, error, "cocotb_de10lite_top")

@@ -202,6 +202,10 @@ UNIT_TESTS = {
     "inorder/fetch_unit.sv": UnitTest("fetch_unit", "FETCH", "cocotb_fetch_unit"),
     "inorder/regfile.sv": UnitTest("regfile", "REGFILE", "cocotb_regfile"),
     "priv/csr_file.sv": UnitTest("csr_file", "CSR_FILE", "cocotb_csr_file"),
+    "soc/board_output.sv": UnitTest("board_output", "OUTPUT", "cocotb_board_output"),
+    "soc/de10lite_top.sv": UnitTest("de10lite_top", "BOARD", "cocotb_de10lite_top"),
+    "soc/soc_ram.sv": UnitTest("soc_ram", "SMALL", "cocotb_soc_ram"),
+    "soc/uart.sv": UnitTest("uart", "UART", "cocotb_uart"),
 }
 
 

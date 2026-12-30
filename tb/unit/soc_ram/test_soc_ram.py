@@ -3,14 +3,18 @@
 import random
 
 import pytest
-import unit_util
 from unit_util import Block, RtlError, check_error_is_caught, run_block
 
 RTL = "rtl/soc/soc_ram.sv"
 SMALL = Block("soc_ram", (RTL,), {"RAM_BYTES": 256})
 FULL = Block("soc_ram", (RTL,), {"RAM_BYTES": 131072})
-FILE = Block("soc_ram", (RTL,), {"RAM_BYTES": 256, "RAM_INIT": '"contents.hex"'})
 CONTENTS = [random.Random(7).getrandbits(32) for _ in range(64)]
+FILE = Block(
+    "soc_ram",
+    (RTL,),
+    {"RAM_BYTES": 256, "RAM_INIT": '"contents.hex"'},
+    files={"contents.hex": "".join(f"{word:08x}\n" for word in CONTENTS)},
+)
 
 ERRORS = [
     RtlError(
@@ -51,9 +55,6 @@ def test_soc_ram(block):
 
 
 def test_contents_of_a_file():
-    folder = unit_util.BUILD / FILE.name()
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / "contents.hex").write_text("".join(f"{word:08x}\n" for word in CONTENTS))
     assert run_block(FILE, "cocotb_soc_ram_init") == 1
 
 

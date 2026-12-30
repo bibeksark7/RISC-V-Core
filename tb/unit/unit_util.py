@@ -26,7 +26,7 @@ run and shared by the tests that use the same sources and parameters.
 
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import cocotb_tools.runner as cocotb_runner
@@ -73,6 +73,7 @@ class Block:
     parameters: dict[str, object] = field(default_factory=dict)
     defines: tuple[str, ...] = ()
     error: RtlError | None = None
+    files: dict[str, str] = field(default_factory=dict)  # name: text, for $readmemh
 
     def name(self) -> str:
         parts = [self.top, *(f"{k}_{v}" for k, v in sorted(self.parameters.items()))]
@@ -115,6 +116,8 @@ def build(block: Block) -> tuple[Path, cocotb_runner.Runner]:
     if name in _built and _built[name][0] == block:
         return build_dir, _built[name][1]
     build_dir.mkdir(parents=True, exist_ok=True)
+    for file, text in block.files.items():
+        (build_dir / file).write_text(text)
     log = build_dir / "build.log"
     runner = cocotb_runner.get_runner("verilator")
     sources = source_files(block, build_dir)
@@ -183,7 +186,7 @@ def check_error_is_caught(block: Block, error: RtlError, test_module: str) -> No
     """The tests must fail in simulation on the block with the error."""
     if COVERAGE:
         pytest.skip("coverage is measured on the real RTL only")
-    changed = Block(block.top, block.sources, block.parameters, block.defines, error)
+    changed = replace(block, error=error)
     try:
         run_block(changed, test_module)
     except UnitTestError as e:
