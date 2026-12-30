@@ -4,7 +4,7 @@
 # tb/sva: d0fb337f50ed5ed4bde16e94c9b719d6acab61ef
 # tb/cov: 2a1009c4f90b555b779057a3f2d238fbed3b1a82
 # tb/random: 11c959c3005aa4481b6321b3c5a86f78b9e07971
-# tb/unit: 4be0f87c120348e9ee68bc3a4e4350677a59ffd3
+# tb/unit: 5b3c1c49502282151a18a0a1cac76b841ec921bf
 # sw/directed: 16b2bca9e799e1be91c74dce0d38d3719cae2d91
 # 90 random programs, 13 directed programs,
 # unit tests of alu, board_output, csr_file, de10lite_top, decoder, fetch_unit, mem_align, muldiv, pma_check, port_sva, regfile, smoke, soc_ram, uart.
