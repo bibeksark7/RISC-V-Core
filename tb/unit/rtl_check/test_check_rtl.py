@@ -59,7 +59,24 @@ def test_bad_configuration_fails():
     assert "1 modules and 3 more configurations checked, 2 failed" in r.stdout
 
 
-@pytest.mark.parametrize("line", ["other WIDTH=3", "style_good", "style_good WIDTH"])
+def test_small_settings_are_for_yosys_only(tmp_path):
+    """The lint would fail with the first setting, Yosys fails with the second one."""
+    module = (HERE / "bad" / "bad_configuration" / "bad_configuration.sv").read_text()
+    (tmp_path / "bad_configuration.sv").write_text(module)
+    configurations = tmp_path / "configurations.txt"
+    configurations.write_text("small bad_configuration WIDTH=5\n")
+    r = check(tmp_path)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "1 modules and 0 more configurations checked, 0 failed" in r.stdout
+    configurations.write_text("small bad_configuration +WITH_LATCH\n")
+    r = check(tmp_path)
+    assert r.returncode == 1
+    assert "FAIL  bad_configuration (Yosys)" in r.stdout
+
+
+@pytest.mark.parametrize(
+    "line", ["other WIDTH=3", "style_good", "style_good WIDTH", "small style_good", "small"]
+)
 def test_configuration_file_must_be_valid(tmp_path, line):
     for f in (HERE / "good").glob("*.sv"):
         (tmp_path / f.name).write_text(f.read_text())

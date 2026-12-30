@@ -5,3 +5,9 @@ inorder_core  +RISCV_FORMAL_ALTOPS  # riscv-formal
 inorder_core  RVFI_EN=0 NUM_HPM=1 IMEM_MAX_OUTSTANDING=1 DMEM_MAX_OUTSTANDING=1  # smallest
 rvfi_port     RVFI_EN=0
 muldiv        +RISCV_FORMAL_ALTOPS
+small  soc_ram       RAM_BYTES=256
+small  soc_top       RAM_BYTES=256
+small  de10lite_top  RAM_BYTES=256
+soc_top       RVFI_EN=1 RAM_BYTES=256  # simulation
+soc_ram       RAM_BYTES=8           # smallest
+uart          DIVISOR=1

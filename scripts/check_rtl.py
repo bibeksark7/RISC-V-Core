@@ -12,7 +12,12 @@ level with its default parameters:
 
 A folder can have a file configurations.txt that lists more configurations to check, one
 per line: a module, then NAME=VALUE for a parameter or +NAME for a macro that is
-defined. Text after # is a comment.
+defined. Text after # is a comment. A line that starts with "small" gives the settings with which
+Yosys checks a module instead of its defaults: it makes registers of a memory, which takes
+forever for a large one. The lint uses the defaults.
+
+The models of vendor blocks in tb/models are read with every module, so that a module that has one
+can be checked. They are not checked themselves.
 
 Packages are read first, in an order that satisfies their imports. At most
 --jobs modules are checked at a time (default JOBS, or 2). Each may have Yosys and the
@@ -31,6 +36,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+MODELS = sorted((ROOT / "tb" / "models").glob("*.sv"))
 TIMEOUT_S = 300
 
 # Cells that must not appear after "proc": latches and asynchronous resets.
@@ -71,20 +77,28 @@ def order_packages(packages: list[Path]) -> list[Path]:
     return ordered
 
 
-def read_configurations(folders: list[Path], modules: set[str]) -> list[tuple[str, list[str]]]:
-    """(module, settings) of every line of the folders' configurations.txt."""
-    out = []
+def read_configurations(
+    folders: list[Path], modules: set[str]
+) -> tuple[list[tuple[str, list[str]]], dict[str, list[str]]]:
+    """(module, settings) of the lines of the folders' configurations.txt, and the small ones."""
+    out: list[tuple[str, list[str]]] = []
+    small: dict[str, list[str]] = {}
     for file in (d / "configurations.txt" for d in folders):
         for line in file.read_text().splitlines() if file.exists() else []:
-            module, *settings = line.partition("#")[0].split() or [""]
-            if not module:
+            words = line.partition("#")[0].split()
+            if not words:
                 continue
+            is_small = words[0] == "small"
+            module, *settings = words[is_small:] or [""]
             if module not in modules or not settings:
                 sys.exit(f"{file}: needs a module of the folder and its settings: {line}")
             if not all(re.fullmatch(r"\+\w+|\w+=[\w']+", s) for s in settings):
                 sys.exit(f"{file}: a setting must be NAME=VALUE or +NAME: {line}")
-            out.append((module, settings))
-    return out
+            if is_small:
+                small[module] = settings
+            else:
+                out.append((module, settings))
+    return out, small
 
 
 def run(cmd: list[str]) -> tuple[bool, str]:
@@ -142,16 +156,18 @@ def main() -> int:
     if not modules:
         print(f"no modules in {', '.join(map(str, args.folders))}: nothing to check")
         return 0
-    sources = [*packages, *modules]
+    sources = [*packages, *modules, *MODELS]
 
     checks: list[tuple[str, list[str]]] = [(m.stem, []) for m in modules]
-    extra = read_configurations(args.folders, {m.stem for m in modules})
+    extra, small = read_configurations(args.folders, {m.stem for m in modules})
     checks += extra
 
     def check(item: tuple[str, list[str]]) -> tuple[bool, str]:
         module, settings = item
         name = " ".join([module, *settings])
         for step, function in (("lint", lint), ("Yosys", synthesize)):
+            if function is synthesize and not settings:
+                settings = small.get(module, [])
             ok, out = function(module, settings, sources)
             if not ok:
                 return False, f"FAIL  {name} ({step})\n{out.rstrip()}"
