@@ -37,9 +37,10 @@ are not built.
 |---|---|
 | In-order RV32IM core | done and verified |
 | Interrupts | planned. The inputs exist but are unused, and WFI does nothing |
-| FPGA build | planned. The core has not run on hardware |
+| System on chip for the DE10-Lite | the core with 128 KiB of RAM and a UART. In simulation the timed part of every benchmark takes the same cycles on it as on the core alone ([report](reports/soc_inorder.txt)) |
+| FPGA build | Quartus closes timing at 40 MHz on the MAX 10 of the DE10-Lite ([report](reports/fpga_de10lite.txt)). The core has not run on hardware |
 | Benchmarks | CoreMark, Dhrystone and Embench run in simulation, with a memory model that answers in one cycle ([report](reports/benchmarks_inorder.txt)) |
-| Clock frequency and area | planned. There are no results yet |
+| Clock frequency and area | for that FPGA: the system has 6,657 logic elements and 128 blocks of RAM, and 1.992 ns are left at 40 MHz. The core with registers on its ports meets 50 MHz ([report](reports/fpga_core_trial.txt)) |
 | Out-of-order, 2-wide core | planned. Specified in `docs/spec.md`, no RTL yet |
 | Branch prediction, caches, supervisor mode | planned |
 
@@ -58,12 +59,12 @@ of memory delays.
 | Compliance (riscv-arch-test, ACT4) | All 85 tests built for this configuration pass with each kind of delays. Their expected values come from the Sail model. | [act4_inorder.txt](reports/act4_inorder.txt) |
 | riscv-formal | 92 checks pass, and each one is shown to fail on a core with a deliberate error. | [formal_inorder.txt](reports/formal_inorder.txt) |
 | Functional coverage | 1,468 of 1,468 bins hit by random programs alone. 12 more bins are excluded, each with a reason. | [coverage_inorder.txt](reports/coverage_inorder.txt) |
-| Line coverage | 311 of 319 points (97.4%). The other 8 run too, but Verilator cannot count them; the report explains each. | [code_coverage_inorder.txt](reports/code_coverage_inorder.txt) |
-| Toggle coverage | 17,568 of 18,222 points (96.4%). Measured without a goal. | [code_coverage_inorder.txt](reports/code_coverage_inorder.txt) |
+| Line coverage | 385 of 393 points (97.9%). The other 8 run too, but Verilator cannot count them; the report explains each. | [code_coverage_inorder.txt](reports/code_coverage_inorder.txt) |
+| Toggle coverage | 19,327 of 20,352 points (94.9%). Measured without a goal. | [code_coverage_inorder.txt](reports/code_coverage_inorder.txt) |
 | Mutation testing | Of 95 deliberate errors in the RTL, tests find 92. The other 3 do not change what the core does; the report has the argument for each. | [mutation_inorder.txt](reports/mutation_inorder.txt) |
 
-There are also cocotb unit tests for the blocks, assertions that run in every simulation, and lint and
-synthesis checks of every module.
+There are also cocotb unit tests for the blocks and for the system on chip, assertions that run in every
+simulation, and lint and synthesis checks of every module.
 
 What these results do not say:
 
@@ -118,7 +119,7 @@ the reports again to compare them with the committed ones. Before you run it:
 - One check compares all tool versions with [reports/tool_versions.txt](reports/tool_versions.txt). It
   fails if your distribution has other versions.
 - The formal checks are not repeated. It only checks that their report belongs to the current sources. To
-  run them, use the command below; the committed report took 2,825 seconds with two jobs.
+  run them, use the command below; the committed report took 2,464 seconds with two jobs.
 
 Single parts:
 

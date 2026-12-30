@@ -1377,12 +1377,12 @@ the harness, with the same cycles, instructions and stall cycles in the timed pa
 
 **Alternatives.** Only the text at the end; a run without Spike; trusting the unit tests of the UART and the RAM.
 
-**Reason.** The run on the board will be compared with this simulation, so the simulation itself has to be connected with the
-runs that gave the scores. The code of the timed part is the same in both builds only if the linker shortens the same
-instructions, which depends on the distance of the variables from `gp`. Both linker scripts therefore align
-`.data` and `.bss` to 64 bytes. That also changed the score of some Embench programs a little, because more variables
-are now in reach of `gp`. Writes to the UART have no effect that Spike could check, which is why the receiver looks
-only at the pin.
+**Reason.** The run on the board will be compared with this simulation, so the simulation itself has to be connected
+with the runs that gave the scores. The code of the timed part is the same in both builds only if the linker shortens
+the same instructions, which depends on the distance of the variables from `gp`. Both linker scripts therefore align
+`.data` and `.bss` to 64 bytes. That also changed the Embench programs a little, because more variables are now in
+reach of `gp`: `statemate` is 5.5% faster, all others change by less than 0.1%. Writes to the UART have no effect that
+Spike could check, which is why the receiver looks only at the pin.
 
 ---
 
